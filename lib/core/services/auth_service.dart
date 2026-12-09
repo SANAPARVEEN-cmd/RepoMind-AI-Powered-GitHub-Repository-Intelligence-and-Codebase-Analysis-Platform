@@ -1,14 +1,17 @@
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 class AuthService {
   final FirebaseAuth _auth;
+  final FirebaseFirestore _firestore;
 
-  AuthService({FirebaseAuth? auth}) : _auth = auth ?? FirebaseAuth.instance;
+  AuthService({FirebaseAuth? auth, FirebaseFirestore? firestore})
+    : _auth = auth ?? FirebaseAuth.instance,
+      _firestore = firestore ?? FirebaseFirestore.instance;
 
-  // Get currently logged-in user
   User? get currentUser => _auth.currentUser;
 
-  // Create a new account
+  // Create account and save user profile.
   Future<UserCredential> createAccount({
     required String name,
     required String email,
@@ -23,13 +26,22 @@ class AuthService {
 
     if (user != null) {
       await user.updateDisplayName(name.trim());
+
+      await _firestore.collection('users').doc(user.uid).set({
+        'uid': user.uid,
+        'name': name.trim(),
+        'email': email.trim(),
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+
       await user.sendEmailVerification();
     }
 
     return credential;
   }
 
-  // Sign in an existing user
+  // Login and update profile information.
   Future<UserCredential> signIn({
     required String email,
     required String password,
@@ -52,10 +64,29 @@ class AuthService {
       );
     }
 
+    // Ensure existing accounts also have a Firestore profile.
+    final userRef = _firestore.collection('users').doc(user.uid);
+    final userDoc = await userRef.get();
+
+    if (!userDoc.exists) {
+      await userRef.set({
+        'uid': user.uid,
+        'name': user.displayName ?? '',
+        'email': user.email ?? email.trim(),
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } else {
+      await userRef.update({
+        'lastLoginAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    }
+
     return credential;
   }
 
-  // Send verification email again
+  // Resend email verification.
   Future<void> resendVerificationEmail() async {
     final user = _auth.currentUser;
 
@@ -69,19 +100,18 @@ class AuthService {
     await user.sendEmailVerification();
   }
 
-  // Check email verification status
+  // Check email verification.
   Future<bool> checkEmailVerified() async {
     await _auth.currentUser?.reload();
-
     return _auth.currentUser?.emailVerified ?? false;
   }
 
-  // Send password reset email
+  // Send password reset email.
   Future<void> resetPassword({required String email}) async {
     await _auth.sendPasswordResetEmail(email: email.trim());
   }
 
-  // Sign out
+  // Logout.
   Future<void> signOut() async {
     await _auth.signOut();
   }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'theme/app_theme.dart';
 import '../features/dashboard/presentation/login_screen.dart';
+import '../features/dashboard/presentation/auth_gate.dart';
 
 class RepoMindApp extends StatelessWidget {
   const RepoMindApp({super.key});
@@ -12,7 +13,7 @@ class RepoMindApp extends StatelessWidget {
       title: 'RepoMind',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.darkTheme,
-      home: const LoginScreen(),
+      home: const AuthGate(),
     );
   }
 }
