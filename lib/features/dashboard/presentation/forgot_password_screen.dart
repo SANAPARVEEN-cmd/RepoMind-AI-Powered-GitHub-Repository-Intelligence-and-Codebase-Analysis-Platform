@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../../core/constants/app_colors.dart';
+import '../../../core/services/auth_service.dart';
 import 'login_screen.dart';
 
 class ForgotPasswordScreen extends StatefulWidget {
@@ -13,8 +15,10 @@ class ForgotPasswordScreen extends StatefulWidget {
 class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
+  final AuthService _authService = AuthService();
 
   bool _isSubmitted = false;
+  bool _isLoading = false;
 
   @override
   void dispose() {
@@ -22,27 +26,68 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     super.dispose();
   }
 
-  void _showMessage(String message) {
+  void _showMessage(String message, {bool isError = false}) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
-        backgroundColor: AppColors.surfaceElevated,
+        backgroundColor: isError ? AppColors.danger : AppColors.surfaceElevated,
         behavior: SnackBarBehavior.floating,
       ),
     );
   }
 
-  void _handleResetPassword() {
+  // Send password reset email using Firebase
+  Future<void> _handleResetPassword() async {
     if (!_formKey.currentState!.validate()) return;
 
-    // Firebase password reset will be connected later.
     setState(() {
-      _isSubmitted = true;
+      _isLoading = true;
     });
 
-    _showMessage(
-      'Email validated. Firebase password reset will be connected next.',
-    );
+    try {
+      await _authService.resetPassword(email: _emailController.text.trim());
+
+      if (!mounted) return;
+
+      setState(() {
+        _isSubmitted = true;
+      });
+
+      _showMessage('Password reset email sent successfully!');
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+
+      String message;
+
+      switch (e.code) {
+        case 'invalid-email':
+          message = 'Please enter a valid email address.';
+          break;
+        case 'user-not-found':
+          message = 'No account was found with this email address.';
+          break;
+        case 'too-many-requests':
+          message = 'Too many attempts. Please try again later.';
+          break;
+        case 'network-request-failed':
+          message = 'Network error. Check your internet connection.';
+          break;
+        default:
+          message = e.message ?? 'Unable to send reset email.';
+      }
+
+      _showMessage(message, isError: true);
+    } catch (e) {
+      if (!mounted) return;
+
+      _showMessage('Something went wrong. Please try again.', isError: true);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
+    }
   }
 
   void _goToLogin() {
@@ -183,9 +228,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Back to login
           InkWell(
-            onTap: _goToLogin,
+            onTap: _isLoading ? null : _goToLogin,
             borderRadius: BorderRadius.circular(8),
             child: const Padding(
               padding: EdgeInsets.symmetric(vertical: 8, horizontal: 2),
@@ -213,7 +257,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
           const SizedBox(height: 35),
 
-          // Icon
           Container(
             width: 58,
             height: 58,
@@ -247,7 +290,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
           Text(
             _isSubmitted
-                ? 'If password reset is configured, you will receive instructions at your email address.'
+                ? 'If an account exists for this email, Firebase will send instructions to reset your password. Check your inbox and spam folder.'
                 : 'No worries! Enter the email address associated with your account and we will help you reset your password.',
             style: const TextStyle(
               color: AppColors.textSecondary,
@@ -273,6 +316,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             TextFormField(
               controller: _emailController,
               keyboardType: TextInputType.emailAddress,
+              enabled: !_isLoading,
               style: const TextStyle(
                 color: AppColors.textPrimary,
                 fontSize: 14,
@@ -301,33 +345,44 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               width: double.infinity,
               height: 50,
               child: ElevatedButton(
-                onPressed: _handleResetPassword,
+                onPressed: _isLoading ? null : _handleResetPassword,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primary,
                   foregroundColor: Colors.white,
+                  disabledBackgroundColor: AppColors.primary.withValues(
+                    alpha: 0.6,
+                  ),
                   elevation: 0,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),
                 ),
-                child: const Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      'Send Reset Link',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
+                child: _isLoading
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(
+                          color: Colors.white,
+                          strokeWidth: 2.5,
+                        ),
+                      )
+                    : const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            'Send Reset Link',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          SizedBox(width: 9),
+                          Icon(Icons.arrow_forward_rounded, size: 18),
+                        ],
                       ),
-                    ),
-                    SizedBox(width: 9),
-                    Icon(Icons.arrow_forward_rounded, size: 18),
-                  ],
-                ),
               ),
             ),
           ] else ...[
-            // Confirmation state
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(16),
@@ -349,7 +404,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
-                      'Reset instructions for ${_emailController.text.trim()} will appear here once Firebase is connected.',
+                      'Password reset instructions have been requested for ${_emailController.text.trim()}. Check your email inbox and spam folder.',
                       style: const TextStyle(
                         color: AppColors.textSecondary,
                         fontSize: 12,
@@ -391,7 +446,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
           Center(
             child: TextButton(
-              onPressed: _goToLogin,
+              onPressed: _isLoading ? null : _goToLogin,
               child: const Text(
                 'Back to Login',
                 style: TextStyle(
@@ -420,7 +475,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // LEFT PANEL: 40%
                   Expanded(
                     flex: 4,
                     child: Container(
@@ -432,8 +486,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                       child: _buildBrandPanel(),
                     ),
                   ),
-
-                  // RIGHT PANEL: 60%
                   Expanded(
                     flex: 6,
                     child: Center(
@@ -453,7 +505,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               );
             }
 
-            // MOBILE / TABLET
             return Center(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.symmetric(

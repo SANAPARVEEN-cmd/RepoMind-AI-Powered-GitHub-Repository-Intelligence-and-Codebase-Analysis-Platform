@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "530296224197",
+    "project_id": "repomind-ai-dcb0d",
+    "storage_bucket": "repomind-ai-dcb0d.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:530296224197:android:27051a38e4f1e8244ef3ac",
+        "android_client_info": {
+          "package_name": "com.repomind.repomind"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBvQeD5rEFc6ahEI9diAnjA8s6d1tKOVY8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
-import 'email_verification_screen.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/services/auth_service.dart';
+import 'email_verification_screen.dart';
 import 'login_screen.dart';
 
 class SignupScreen extends StatefulWidget {
@@ -19,9 +21,12 @@ class _SignupScreenState extends State<SignupScreen> {
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
 
+  final AuthService _authService = AuthService();
+
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
   bool _acceptTerms = false;
+  bool _isCreatingAccount = false;
 
   @override
   void dispose() {
@@ -33,6 +38,8 @@ class _SignupScreenState extends State<SignupScreen> {
   }
 
   void _showMessage(String message) {
+    if (!mounted) return;
+
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
@@ -42,7 +49,36 @@ class _SignupScreenState extends State<SignupScreen> {
     );
   }
 
-  void _handleSignup() {
+  // Firebase error messages
+  String _getFirebaseErrorMessage(FirebaseAuthException error) {
+    switch (error.code) {
+      case 'email-already-in-use':
+        return 'This email is already registered. Please sign in.';
+
+      case 'invalid-email':
+        return 'Please enter a valid email address.';
+
+      case 'weak-password':
+        return 'Your password is too weak. Choose a stronger password.';
+
+      case 'operation-not-allowed':
+        return 'Email/Password authentication is not enabled in Firebase.';
+
+      case 'network-request-failed':
+        return 'Network error. Please check your internet connection.';
+
+      case 'too-many-requests':
+        return 'Too many attempts. Please try again later.';
+
+      default:
+        return error.message ?? 'Account creation failed. Please try again.';
+    }
+  }
+
+  // Create account using Firebase Authentication
+  Future<void> _handleSignup() async {
+    if (_isCreatingAccount) return;
+
     if (!_formKey.currentState!.validate()) return;
 
     if (!_acceptTerms) {
@@ -50,13 +86,41 @@ class _SignupScreenState extends State<SignupScreen> {
       return;
     }
 
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) =>
-            EmailVerificationScreen(email: _emailController.text.trim()),
-      ),
-    );
+    setState(() {
+      _isCreatingAccount = true;
+    });
+
+    try {
+      await _authService.createAccount(
+        name: _nameController.text.trim(),
+        email: _emailController.text.trim(),
+        password: _passwordController.text,
+      );
+
+      if (!mounted) return;
+
+      _showMessage('Account created! Verification email sent.');
+
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) =>
+              EmailVerificationScreen(email: _emailController.text.trim()),
+        ),
+      );
+    } on FirebaseAuthException catch (error) {
+      _showMessage(_getFirebaseErrorMessage(error));
+    } catch (error) {
+      _showMessage(
+        'Something went wrong while creating your account. Please try again.',
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isCreatingAccount = false;
+        });
+      }
+    }
   }
 
   Widget _buildLabel(String label) {
@@ -120,6 +184,7 @@ class _SignupScreenState extends State<SignupScreen> {
         TextFormField(
           controller: controller,
           keyboardType: keyboardType,
+          enabled: !_isCreatingAccount,
           style: const TextStyle(color: AppColors.textPrimary, fontSize: 14),
           decoration: _inputDecoration(hint: hint, icon: icon),
           validator: validator,
@@ -136,16 +201,19 @@ class _SignupScreenState extends State<SignupScreen> {
         TextFormField(
           controller: _passwordController,
           obscureText: _obscurePassword,
+          enabled: !_isCreatingAccount,
           style: const TextStyle(color: AppColors.textPrimary, fontSize: 14),
           decoration: _inputDecoration(
             hint: 'Create a strong password',
             icon: Icons.lock_outline,
             suffixIcon: IconButton(
-              onPressed: () {
-                setState(() {
-                  _obscurePassword = !_obscurePassword;
-                });
-              },
+              onPressed: _isCreatingAccount
+                  ? null
+                  : () {
+                      setState(() {
+                        _obscurePassword = !_obscurePassword;
+                      });
+                    },
               icon: Icon(
                 _obscurePassword
                     ? Icons.visibility_off_outlined
@@ -183,16 +251,19 @@ class _SignupScreenState extends State<SignupScreen> {
         TextFormField(
           controller: _confirmPasswordController,
           obscureText: _obscureConfirmPassword,
+          enabled: !_isCreatingAccount,
           style: const TextStyle(color: AppColors.textPrimary, fontSize: 14),
           decoration: _inputDecoration(
             hint: 'Re-enter your password',
             icon: Icons.lock_outline,
             suffixIcon: IconButton(
-              onPressed: () {
-                setState(() {
-                  _obscureConfirmPassword = !_obscureConfirmPassword;
-                });
-              },
+              onPressed: _isCreatingAccount
+                  ? null
+                  : () {
+                      setState(() {
+                        _obscureConfirmPassword = !_obscureConfirmPassword;
+                      });
+                    },
               icon: Icon(
                 _obscureConfirmPassword
                     ? Icons.visibility_off_outlined
@@ -225,11 +296,13 @@ class _SignupScreenState extends State<SignupScreen> {
           height: 22,
           child: Checkbox(
             value: _acceptTerms,
-            onChanged: (value) {
-              setState(() {
-                _acceptTerms = value ?? false;
-              });
-            },
+            onChanged: _isCreatingAccount
+                ? null
+                : (value) {
+                    setState(() {
+                      _acceptTerms = value ?? false;
+                    });
+                  },
             activeColor: AppColors.primary,
             checkColor: Colors.white,
             side: const BorderSide(color: AppColors.textMuted),
@@ -362,26 +435,41 @@ class _SignupScreenState extends State<SignupScreen> {
             width: double.infinity,
             height: 50,
             child: ElevatedButton(
-              onPressed: _handleSignup,
+              onPressed: _isCreatingAccount ? null : _handleSignup,
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primary,
                 foregroundColor: Colors.white,
+                disabledBackgroundColor: AppColors.primary.withValues(
+                  alpha: 0.6,
+                ),
                 elevation: 0,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),
               ),
-              child: const Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    'Create Account',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-                  ),
-                  SizedBox(width: 9),
-                  Icon(Icons.arrow_forward_rounded, size: 18),
-                ],
-              ),
+              child: _isCreatingAccount
+                  ? const SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          'Create Account',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        SizedBox(width: 9),
+                        Icon(Icons.arrow_forward_rounded, size: 18),
+                      ],
+                    ),
             ),
           ),
 
@@ -399,12 +487,16 @@ class _SignupScreenState extends State<SignupScreen> {
                   ),
                 ),
                 GestureDetector(
-                  onTap: () {
-                    Navigator.pushReplacement(
-                      context,
-                      MaterialPageRoute(builder: (_) => const LoginScreen()),
-                    );
-                  },
+                  onTap: _isCreatingAccount
+                      ? null
+                      : () {
+                          Navigator.pushReplacement(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const LoginScreen(),
+                            ),
+                          );
+                        },
                   child: const Text(
                     'Sign in',
                     style: TextStyle(
@@ -542,7 +634,6 @@ class _SignupScreenState extends State<SignupScreen> {
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // LEFT SIDE: 40% of available width
                   Expanded(
                     flex: 4,
                     child: Container(
@@ -554,8 +645,6 @@ class _SignupScreenState extends State<SignupScreen> {
                       child: _buildBrandPanel(),
                     ),
                   ),
-
-                  // RIGHT SIDE: 60% of available width
                   Expanded(
                     flex: 6,
                     child: Center(
@@ -575,7 +664,6 @@ class _SignupScreenState extends State<SignupScreen> {
               );
             }
 
-            // MOBILE / TABLET LAYOUT
             return Center(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.symmetric(

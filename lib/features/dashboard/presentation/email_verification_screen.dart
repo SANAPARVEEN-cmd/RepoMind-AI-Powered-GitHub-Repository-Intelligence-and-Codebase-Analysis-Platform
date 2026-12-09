@@ -1,20 +1,108 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../../core/constants/app_colors.dart';
 import 'login_screen.dart';
 
-class EmailVerificationScreen extends StatelessWidget {
+class EmailVerificationScreen extends StatefulWidget {
   final String email;
 
   const EmailVerificationScreen({super.key, required this.email});
 
-  void _showMessage(BuildContext context, String message) {
+  @override
+  State<EmailVerificationScreen> createState() =>
+      _EmailVerificationScreenState();
+}
+
+class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
+  bool _isChecking = false;
+  bool _isResending = false;
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
         backgroundColor: AppColors.surfaceElevated,
         behavior: SnackBarBehavior.floating,
       ),
+    );
+  }
+
+  Future<void> _checkVerification() async {
+    setState(() => _isChecking = true);
+
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+
+      if (user == null) {
+        _showMessage('Please sign up again or log in.');
+        return;
+      }
+
+      await user.reload();
+
+      final refreshedUser = FirebaseAuth.instance.currentUser;
+
+      if (refreshedUser != null && refreshedUser.emailVerified) {
+        await FirebaseAuth.instance.signOut();
+
+        if (!mounted) return;
+
+        _showMessage('Email verified successfully! Please log in.');
+
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(builder: (_) => const LoginScreen()),
+          (route) => false,
+        );
+      } else {
+        _showMessage(
+          'Your email is not verified yet. Please open the link in your inbox.',
+        );
+      }
+    } on FirebaseAuthException catch (e) {
+      _showMessage(e.message ?? 'Could not check verification status.');
+    } catch (e) {
+      _showMessage('Something went wrong. Please try again.');
+    } finally {
+      if (mounted) {
+        setState(() => _isChecking = false);
+      }
+    }
+  }
+
+  Future<void> _resendVerification() async {
+    setState(() => _isResending = true);
+
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+
+      if (user == null) {
+        _showMessage('Please sign up again to request verification.');
+        return;
+      }
+
+      await user.sendEmailVerification();
+
+      _showMessage('A new verification email has been sent.');
+    } on FirebaseAuthException catch (e) {
+      _showMessage(e.message ?? 'Could not send verification email.');
+    } catch (e) {
+      _showMessage('Something went wrong. Please try again.');
+    } finally {
+      if (mounted) {
+        setState(() => _isResending = false);
+      }
+    }
+  }
+
+  void _backToLogin() {
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (_) => const LoginScreen()),
+      (route) => false,
     );
   }
 
@@ -31,7 +119,6 @@ class EmailVerificationScreen extends StatelessWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  // RepoMind logo
                   Container(
                     width: 58,
                     height: 58,
@@ -45,9 +132,7 @@ class EmailVerificationScreen extends StatelessWidget {
                       size: 32,
                     ),
                   ),
-
                   const SizedBox(height: 18),
-
                   const Text(
                     'RepoMind',
                     style: TextStyle(
@@ -56,10 +141,7 @@ class EmailVerificationScreen extends StatelessWidget {
                       fontWeight: FontWeight.w700,
                     ),
                   ),
-
                   const SizedBox(height: 42),
-
-                  // Email icon
                   Container(
                     width: 105,
                     height: 105,
@@ -73,9 +155,7 @@ class EmailVerificationScreen extends StatelessWidget {
                       size: 48,
                     ),
                   ),
-
                   const SizedBox(height: 30),
-
                   const Text(
                     'Verify Your Email',
                     textAlign: TextAlign.center,
@@ -86,13 +166,10 @@ class EmailVerificationScreen extends StatelessWidget {
                       letterSpacing: -0.6,
                     ),
                   ),
-
                   const SizedBox(height: 13),
-
                   const Text(
-                    'One more step to get started with RepoMind. '
-                    'We will send a verification link to your email '
-                    'after Firebase authentication is connected.',
+                    'Open the verification link sent to your email address. '
+                    'After completing verification, return here and check your status.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: AppColors.textSecondary,
@@ -100,10 +177,7 @@ class EmailVerificationScreen extends StatelessWidget {
                       height: 1.7,
                     ),
                   ),
-
                   const SizedBox(height: 25),
-
-                  // Email display
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.symmetric(
@@ -125,7 +199,7 @@ class EmailVerificationScreen extends StatelessWidget {
                         const SizedBox(width: 12),
                         Expanded(
                           child: Text(
-                            email,
+                            widget.email,
                             style: const TextStyle(
                               color: AppColors.textPrimary,
                               fontSize: 14,
@@ -137,10 +211,7 @@ class EmailVerificationScreen extends StatelessWidget {
                       ],
                     ),
                   ),
-
                   const SizedBox(height: 28),
-
-                  // Verification status information
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(16),
@@ -160,9 +231,8 @@ class EmailVerificationScreen extends StatelessWidget {
                         SizedBox(width: 12),
                         Expanded(
                           child: Text(
-                            'After receiving the verification email, '
-                            'open the link in your inbox to verify '
-                            'your account. Check your spam folder too.',
+                            'Once Firebase confirms your email is verified, '
+                            'you can return to the login screen.',
                             style: TextStyle(
                               color: AppColors.textSecondary,
                               fontSize: 12,
@@ -173,54 +243,47 @@ class EmailVerificationScreen extends StatelessWidget {
                       ],
                     ),
                   ),
-
                   const SizedBox(height: 28),
-
-                  // Resend email button
                   SizedBox(
                     width: double.infinity,
                     height: 50,
                     child: ElevatedButton(
-                      onPressed: () {
-                        _showMessage(
-                          context,
-                          'Email sending will be enabled with Firebase.',
-                        );
-                      },
+                      onPressed: _isChecking ? null : _checkVerification,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.primary,
                         foregroundColor: Colors.white,
+                        disabledBackgroundColor: AppColors.primary.withValues(
+                          alpha: 0.5,
+                        ),
                         elevation: 0,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
                         ),
                       ),
-                      child: const Text(
-                        'Resend Verification Email',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
+                      child: _isChecking
+                          ? const SizedBox(
+                              height: 21,
+                              width: 21,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Text(
+                              "I've Verified My Email",
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                     ),
                   ),
-
-                  const SizedBox(height: 16),
-
-                  // Back to login
+                  const SizedBox(height: 14),
                   SizedBox(
                     width: double.infinity,
                     height: 50,
                     child: OutlinedButton(
-                      onPressed: () {
-                        Navigator.pushAndRemoveUntil(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => const LoginScreen(),
-                          ),
-                          (route) => false,
-                        );
-                      },
+                      onPressed: _isResending ? null : _resendVerification,
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppColors.textPrimary,
                         side: const BorderSide(color: AppColors.border),
@@ -228,18 +291,37 @@ class EmailVerificationScreen extends StatelessWidget {
                           borderRadius: BorderRadius.circular(12),
                         ),
                       ),
+                      child: _isResending
+                          ? const SizedBox(
+                              height: 21,
+                              width: 21,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: AppColors.primaryLight,
+                              ),
+                            )
+                          : const Text(
+                              'Resend Verification Email',
+                              style: TextStyle(fontSize: 14),
+                            ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 50,
+                    child: TextButton(
+                      onPressed: _backToLogin,
                       child: const Text(
                         'Back to Login',
                         style: TextStyle(
+                          color: AppColors.textSecondary,
                           fontSize: 14,
-                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
                   ),
-
-                  const SizedBox(height: 30),
-
+                  const SizedBox(height: 25),
                   const Text(
                     'Secure your account. Explore your codebase.',
                     textAlign: TextAlign.center,

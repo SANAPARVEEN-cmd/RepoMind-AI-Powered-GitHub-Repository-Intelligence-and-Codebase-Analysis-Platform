@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 import 'forgot_password_screen.dart';
 import 'signup_screen.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/services/auth_service.dart';
+import '../../dashboard/presentation/dashboard_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -16,8 +19,11 @@ class _LoginScreenState extends State<LoginScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
 
+  final AuthService _authService = AuthService();
+
   bool _obscurePassword = true;
   bool _rememberMe = false;
+  bool _isLoading = false;
 
   @override
   void dispose() {
@@ -26,16 +32,89 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  void _handleLogin() {
+  // Firebase Login
+  Future<void> _handleLogin() async {
     if (!_formKey.currentState!.validate()) return;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Login UI is ready. Authentication will be connected later.',
+    setState(() {
+      _isLoading = true;
+    });
+
+    try {
+      await _authService.signIn(
+        email: _emailController.text.trim(),
+        password: _passwordController.text,
+      );
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Login successful! Welcome to RepoMind.'),
+          backgroundColor: AppColors.success,
         ),
-      ),
-    );
+      );
+
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (context) => const DashboardScreen()),
+        (route) => false,
+      );
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+
+      String message;
+
+      switch (e.code) {
+        case 'email-not-verified':
+          message = 'Please verify your email before logging in.';
+          break;
+
+        case 'invalid-email':
+          message = 'Please enter a valid email address.';
+          break;
+
+        case 'user-not-found':
+        case 'invalid-credential':
+        case 'wrong-password':
+          message = 'Incorrect email or password.';
+          break;
+
+        case 'user-disabled':
+          message = 'This account has been disabled.';
+          break;
+
+        case 'too-many-requests':
+          message = 'Too many attempts. Please try again later.';
+          break;
+
+        case 'network-request-failed':
+          message = 'Network error. Check your internet connection.';
+          break;
+
+        default:
+          message = e.message ?? 'Login failed. Please try again.';
+      }
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message), backgroundColor: AppColors.danger),
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Something went wrong. Please try again.'),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
+    }
   }
 
   // Navigate to Forgot Password Screen
@@ -115,9 +194,7 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
           ],
         ),
-
         const SizedBox(height: 42),
-
         const Text(
           'Understand your codebase.',
           style: TextStyle(
@@ -128,9 +205,7 @@ class _LoginScreenState extends State<LoginScreen> {
             letterSpacing: -1.2,
           ),
         ),
-
         const SizedBox(height: 14),
-
         const Text(
           'Analyze repositories, explore architecture, identify technical debt, and gain meaningful insights into your code.',
           style: TextStyle(
@@ -139,23 +214,17 @@ class _LoginScreenState extends State<LoginScreen> {
             height: 1.8,
           ),
         ),
-
         const SizedBox(height: 32),
-
         _buildFeatureItem(
           Icons.analytics_outlined,
           'Intelligent Repository Analysis',
         ),
-
         const SizedBox(height: 16),
-
         _buildFeatureItem(
           Icons.account_tree_outlined,
           'Architecture & Code Structure',
         ),
-
         const SizedBox(height: 16),
-
         _buildFeatureItem(
           Icons.auto_awesome_outlined,
           'AI-Powered Code Insights',
@@ -205,20 +274,15 @@ class _LoginScreenState extends State<LoginScreen> {
                 fontWeight: FontWeight.bold,
               ),
             ),
-
             const SizedBox(height: 8),
-
             const Text(
               'Sign in to continue to RepoMind.',
               style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
             ),
-
             const SizedBox(height: 30),
 
             _buildLabel('Email address'),
-
             const SizedBox(height: 8),
-
             TextFormField(
               controller: _emailController,
               keyboardType: TextInputType.emailAddress,
@@ -243,9 +307,7 @@ class _LoginScreenState extends State<LoginScreen> {
             const SizedBox(height: 20),
 
             _buildLabel('Password'),
-
             const SizedBox(height: 8),
-
             TextFormField(
               controller: _passwordController,
               obscureText: _obscurePassword,
@@ -290,18 +352,18 @@ class _LoginScreenState extends State<LoginScreen> {
                   width: 24,
                   child: Checkbox(
                     value: _rememberMe,
-                    onChanged: (value) {
-                      setState(() {
-                        _rememberMe = value ?? false;
-                      });
-                    },
+                    onChanged: _isLoading
+                        ? null
+                        : (value) {
+                            setState(() {
+                              _rememberMe = value ?? false;
+                            });
+                          },
                     activeColor: AppColors.primary,
                     side: const BorderSide(color: AppColors.border),
                   ),
                 ),
-
                 const SizedBox(width: 8),
-
                 const Text(
                   'Remember me',
                   style: TextStyle(
@@ -309,11 +371,9 @@ class _LoginScreenState extends State<LoginScreen> {
                     fontSize: 12,
                   ),
                 ),
-
                 const Spacer(),
-
                 TextButton(
-                  onPressed: _openForgotPassword,
+                  onPressed: _isLoading ? null : _openForgotPassword,
                   child: const Text(
                     'Forgot password?',
                     style: TextStyle(
@@ -331,19 +391,32 @@ class _LoginScreenState extends State<LoginScreen> {
               width: double.infinity,
               height: 50,
               child: ElevatedButton(
-                onPressed: _handleLogin,
+                onPressed: _isLoading ? null : _handleLogin,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primary,
                   foregroundColor: Colors.white,
+                  disabledBackgroundColor: AppColors.primary.withOpacity(0.6),
                   elevation: 0,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),
                 ),
-                child: const Text(
-                  'Sign In',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-                ),
+                child: _isLoading
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(
+                          color: Colors.white,
+                          strokeWidth: 2.5,
+                        ),
+                      )
+                    : const Text(
+                        'Sign In',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
               ),
             ),
 
@@ -360,9 +433,8 @@ class _LoginScreenState extends State<LoginScreen> {
                       fontSize: 13,
                     ),
                   ),
-
                   GestureDetector(
-                    onTap: _openSignup,
+                    onTap: _isLoading ? null : _openSignup,
                     child: const Text(
                       'Create account',
                       style: TextStyle(
