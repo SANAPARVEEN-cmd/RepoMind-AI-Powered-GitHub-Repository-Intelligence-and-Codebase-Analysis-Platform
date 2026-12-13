@@ -10,7 +10,6 @@ import '../../dashboard/presentation/repository_structure_tab.dart';
 import '../../dashboard/presentation/code_health_analysis_section.dart';
 import '../../dashboard/presentation/technical_debt_analysis_section.dart';
 import '../../dashboard/presentation/architecture_analysis_section.dart';
-import '../../dashboard/presentation/ai_repository_insights_section.dart';
 import '../../dashboard/presentation/readme_generator_section.dart';
 import '../../dashboard/presentation/documentation_screen.dart';
 
@@ -255,7 +254,9 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
                     treeTruncated: data.treeTruncated,
                   ),
                 ),
-                _buildResponsivePage(const _InsightsTab()),
+                _buildResponsivePage(
+                  _InsightsTab(data: data, analysis: codeAnalysis),
+                ),
               ],
             );
           },
@@ -362,6 +363,17 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
 
         const SizedBox(height: 26),
 
+        _sectionHeading(
+          'Language Distribution',
+          'Share of recognized source files by extension',
+        ),
+
+        const SizedBox(height: 12),
+
+        _buildLanguageDistribution(data.files),
+
+        const SizedBox(height: 26),
+
         _sectionHeading('Code Health', 'Calculated from fetched source code'),
 
         const SizedBox(height: 12),
@@ -378,15 +390,7 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
 
         const SizedBox(height: 26),
 
-        _sectionHeading('Repository Activity', 'Sample distribution'),
-
-        const SizedBox(height: 12),
-
-        _buildActivity(),
-
-        const SizedBox(height: 26),
-
-        _sectionHeading('Repository Summary', 'Prototype insight'),
+        _sectionHeading('Analysis Coverage', 'Results from repository data'),
 
         const SizedBox(height: 12),
 
@@ -394,16 +398,16 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Row(
+              Row(
                 children: [
-                  Icon(
+                  const Icon(
                     Icons.auto_awesome_rounded,
                     color: AppColors.primaryLight,
                     size: 20,
                   ),
-                  SizedBox(width: 9),
-                  Text(
-                    'AI Overview',
+                  const SizedBox(width: 9),
+                  const Text(
+                    'Fetched repository data',
                     style: TextStyle(
                       color: AppColors.textPrimary,
                       fontSize: 15,
@@ -413,10 +417,12 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
                 ],
               ),
               const SizedBox(height: 12),
-              const Text(
-                'This section will provide a clear explanation '
-                'of the repository purpose, architecture, '
-                'technologies and important implementation details.',
+              Text(
+                'Analysis used ${data.files.where((file) => !file.isFolder).length} '
+                'repository file entries, ${data.configurationFiles.length} '
+                'configuration files and ${data.sourceFiles.length} fetched '
+                'source files. Source analysis is bounded and may not cover '
+                'the entire repository.',
                 style: TextStyle(
                   color: AppColors.textSecondary,
                   fontSize: 13,
@@ -427,7 +433,7 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
               TextButton.icon(
                 onPressed: () => _tabController.animateTo(2),
                 icon: const Icon(Icons.arrow_forward_rounded, size: 16),
-                label: const Text('Explore AI Insights'),
+                label: const Text('Explore repository analysis'),
               ),
             ],
           ),
@@ -582,9 +588,7 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
           const SizedBox(height: 4),
 
           const Text(
-            'Detected from file names and extensions. '
-            'Dependency-level verification will be added when '
-            'repository file contents are inspected.',
+            'Detected from repository paths and fetched configuration manifests.',
             style: TextStyle(
               color: AppColors.textMuted,
               fontSize: 10,
@@ -592,6 +596,78 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildLanguageDistribution(List<GitHubFileEntry> files) {
+    final distribution = TechnologyDetectionService().languageDistribution(
+      files,
+    );
+
+    if (distribution.isEmpty) {
+      return const _Panel(
+        child: Text(
+          'No supported source files were found in the repository file tree.',
+          style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
+        ),
+      );
+    }
+
+    const colors = [
+      AppColors.primaryLight,
+      AppColors.cyan,
+      AppColors.success,
+      AppColors.warning,
+      AppColors.info,
+      AppColors.danger,
+    ];
+
+    return _Panel(
+      child: Column(
+        children: distribution.asMap().entries.map((entry) {
+          final item = entry.value;
+          final color = colors[entry.key % colors.length];
+
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 13),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        item.language,
+                        style: const TextStyle(
+                          color: AppColors.textSecondary,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      '${item.percentage.toStringAsFixed(1)}% · ${item.fileCount} files',
+                      style: const TextStyle(
+                        color: AppColors.textPrimary,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 7),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(20),
+                  child: LinearProgressIndicator(
+                    value: item.percentage / 100,
+                    minHeight: 6,
+                    backgroundColor: AppColors.border,
+                    valueColor: AlwaysStoppedAnimation(color),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }).toList(),
       ),
     );
   }
@@ -1143,63 +1219,6 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
   }
 
   // --------------------------------------------------
-  // REPOSITORY ACTIVITY
-  // --------------------------------------------------
-
-  Widget _buildActivity() {
-    final activities = [
-      ('Dart', 0.65, AppColors.primaryLight),
-      ('Kotlin', 0.20, AppColors.cyan),
-      ('Swift', 0.10, AppColors.success),
-      ('Other', 0.05, AppColors.warning),
-    ];
-
-    return _Panel(
-      child: Column(
-        children: activities.map((item) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 16),
-            child: Column(
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      item.$1,
-                      style: const TextStyle(
-                        color: AppColors.textSecondary,
-                        fontSize: 12,
-                      ),
-                    ),
-                    Text(
-                      '${(item.$2 * 100).round()}%',
-                      style: const TextStyle(
-                        color: AppColors.textPrimary,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(20),
-                  child: LinearProgressIndicator(
-                    value: item.$2,
-                    minHeight: 7,
-                    backgroundColor: AppColors.border,
-                    valueColor: AlwaysStoppedAnimation(item.$3),
-                  ),
-                ),
-              ],
-            ),
-          );
-        }).toList(),
-      ),
-    );
-  }
-
-  // --------------------------------------------------
   // SECTION HEADING
   // --------------------------------------------------
 
@@ -1230,50 +1249,10 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
 // --------------------------------------------------
 
 class _InsightsTab extends StatelessWidget {
-  const _InsightsTab();
+  final GitHubRepositoryData data;
+  final CodeAnalysisResult analysis;
 
-  static const List<_Insight> insights = [
-    _Insight(
-      title: 'Architecture Overview',
-      subtitle: 'Understand how the project is organized',
-      icon: Icons.account_tree_outlined,
-      content:
-          'This section will explain the repository architecture, '
-          'major modules, component relationships and application flow.',
-    ),
-    _Insight(
-      title: 'Technology Analysis',
-      subtitle: 'Understand the technologies used',
-      icon: Icons.memory_rounded,
-      content:
-          'RepoMind will identify programming languages, frameworks, '
-          'libraries and dependencies from repository files.',
-    ),
-    _Insight(
-      title: 'Code Quality',
-      subtitle: 'Discover maintainability concerns',
-      icon: Icons.health_and_safety_outlined,
-      content:
-          'This analysis will highlight potential code smells, '
-          'complexity, duplication and maintainability concerns.',
-    ),
-    _Insight(
-      title: 'Technical Debt',
-      subtitle: 'Identify areas that need improvement',
-      icon: Icons.build_circle_outlined,
-      content:
-          'This section will explain possible technical debt, '
-          'outdated dependencies and areas that may require refactoring.',
-    ),
-    _Insight(
-      title: 'Recommendations',
-      subtitle: 'Explore suggested improvements',
-      icon: Icons.lightbulb_outline_rounded,
-      content:
-          'RepoMind will provide actionable recommendations to improve '
-          'the repository structure, code quality and documentation.',
-    ),
-  ];
+  const _InsightsTab({required this.data, required this.analysis});
 
   @override
   Widget build(BuildContext context) {
@@ -1281,7 +1260,7 @@ class _InsightsTab extends StatelessWidget {
       padding: const EdgeInsets.all(18),
       children: [
         const Text(
-          'AI Insights',
+          'Repository Analysis',
           style: TextStyle(
             color: AppColors.textPrimary,
             fontSize: 21,
@@ -1290,7 +1269,7 @@ class _InsightsTab extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         const Text(
-          'Explore different dimensions of repository intelligence.',
+          'Findings are derived from available repository files and configuration.',
           style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
         ),
         const SizedBox(height: 20),
@@ -1304,7 +1283,7 @@ class _InsightsTab extends StatelessWidget {
               color: AppColors.primary.withValues(alpha: 0.25),
             ),
           ),
-          child: const Row(
+          child: Row(
             children: [
               Icon(
                 Icons.auto_awesome_rounded,
@@ -1317,7 +1296,7 @@ class _InsightsTab extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Intelligence Center',
+                      'Analysis coverage',
                       style: TextStyle(
                         color: AppColors.textPrimary,
                         fontWeight: FontWeight.w700,
@@ -1326,8 +1305,9 @@ class _InsightsTab extends StatelessWidget {
                     ),
                     SizedBox(height: 5),
                     Text(
-                      'AI-powered insights will be available after '
-                      'backend integration.',
+                      '${data.sourceFiles.length} source files fetched from '
+                      '${data.fullName}. Results are heuristic and may not '
+                      'represent files that were not downloaded.',
                       style: TextStyle(
                         color: AppColors.textSecondary,
                         fontSize: 11,
@@ -1341,118 +1321,14 @@ class _InsightsTab extends StatelessWidget {
           ),
         ),
 
-        const CodeHealthAnalysisSection(),
-
-        const SizedBox(height: 28),
-
-        const Text(
-          'Analysis Categories',
-          style: TextStyle(
-            color: AppColors.textPrimary,
-            fontWeight: FontWeight.w700,
-            fontSize: 15,
-          ),
-        ),
-
-        const SizedBox(height: 12),
-
-        ...insights.map((insight) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: _InsightTile(insight: insight),
-          );
-        }),
-
-        const TechnicalDebtAnalysisSection(),
-        const ArchitectureAnalysisSection(),
-        const AiRepositoryInsightsSection(),
+        CodeHealthAnalysisSection(analysis: analysis),
+        TechnicalDebtAnalysisSection(analysis: analysis),
+        ArchitectureAnalysisSection(repository: data),
 
         const SizedBox(height: 28),
 
         const ReadmeGeneratorSection(),
       ],
-    );
-  }
-}
-
-class _Insight {
-  final String title;
-  final String subtitle;
-  final String content;
-  final IconData icon;
-
-  const _Insight({
-    required this.title,
-    required this.subtitle,
-    required this.content,
-    required this.icon,
-  });
-}
-
-class _InsightTile extends StatelessWidget {
-  final _Insight insight;
-
-  const _InsightTile({required this.insight});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: ExpansionTile(
-        tilePadding: const EdgeInsets.symmetric(horizontal: 15, vertical: 5),
-        childrenPadding: const EdgeInsets.fromLTRB(15, 0, 15, 16),
-        iconColor: AppColors.primaryLight,
-        collapsedIconColor: AppColors.textMuted,
-        leading: Container(
-          height: 40,
-          width: 40,
-          decoration: BoxDecoration(
-            color: AppColors.primary.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Icon(insight.icon, color: AppColors.primaryLight, size: 20),
-        ),
-        title: Text(
-          insight.title,
-          style: const TextStyle(
-            color: AppColors.textPrimary,
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        subtitle: Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: Text(
-            insight.subtitle,
-            style: const TextStyle(color: AppColors.textMuted, fontSize: 10),
-          ),
-        ),
-        children: [
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              insight.content,
-              style: const TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 12,
-                height: 1.6,
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          const Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              'Prototype content · AI analysis pending',
-              style: TextStyle(color: AppColors.textMuted, fontSize: 10),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

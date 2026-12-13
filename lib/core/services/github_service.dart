@@ -143,8 +143,6 @@ class GitHubService {
     '.vue',
     '.svelte',
     '.sh',
-    '.json',
-    '.xml',
   };
 
   static const Set<String> _excludedDirectories = {
@@ -394,7 +392,7 @@ class GitHubService {
     for (var i = 0; i < selectedFiles.length; i++) {
       final content = results[i];
 
-      if (content != null && content.isNotEmpty) {
+      if (content != null) {
         sourceFiles[selectedFiles[i].path] = content;
       }
     }

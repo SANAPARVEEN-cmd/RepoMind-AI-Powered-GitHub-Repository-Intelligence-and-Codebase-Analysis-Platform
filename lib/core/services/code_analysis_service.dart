@@ -83,6 +83,55 @@ class CodeAnalysisResult {
 
 class CodeAnalysisService {
   static const int _largeFileThreshold = 500;
+  static const int _complexityWarningThreshold = 20;
+
+  static const Set<String> _sourceExtensions = {
+    '.c',
+    '.cc',
+    '.cpp',
+    '.cs',
+    '.dart',
+    '.go',
+    '.h',
+    '.hpp',
+    '.java',
+    '.js',
+    '.jsx',
+    '.kt',
+    '.kts',
+    '.mjs',
+    '.cjs',
+    '.php',
+    '.py',
+    '.rb',
+    '.rs',
+    '.sass',
+    '.scss',
+    '.sh',
+    '.sql',
+    '.swift',
+    '.ts',
+    '.tsx',
+    '.vue',
+    '.svelte',
+    '.css',
+    '.html',
+    '.htm',
+  };
+
+  static const Set<String> _excludedDirectories = {
+    '.dart_tool',
+    '.git',
+    'build',
+    'coverage',
+    'dist',
+    'generated',
+    'node_modules',
+    'out',
+    'pods',
+    'target',
+    'vendor',
+  };
 
   static final RegExp _todoPattern = RegExp(r'\bTODO\b', caseSensitive: false);
 
@@ -92,7 +141,7 @@ class CodeAnalysisService {
   );
 
   static final RegExp _complexityPattern = RegExp(
-    r'\b(if|else if|for|while|switch|case|catch)\b|&&|\|\||\?',
+    r'\b(if|for|while|switch|catch)\b|&&|\|\|',
   );
 
   // Heuristic patterns. Matched values are never returned or logged.
@@ -121,10 +170,19 @@ class CodeAnalysisService {
     var fixmeCount = 0;
     var largeFilesCount = 0;
     var possibleSecretsCount = 0;
+    final issueKeys = <String>{};
+
+    void addIssue(CodeAnalysisIssue issue) {
+      final key =
+          '${issue.filePath}:${issue.lineNumber}:${issue.title.toLowerCase()}';
+      if (issueKeys.add(key)) issues.add(issue);
+    }
 
     for (final entry in sourceFiles.entries) {
       final path = entry.key;
       final content = entry.value;
+      if (!_isSourceFile(path) || content.contains('\u0000')) continue;
+
       final lines = content.isEmpty ? <String>[] : content.split('\n');
 
       if (lines.isNotEmpty && lines.last.isEmpty) {
@@ -135,6 +193,8 @@ class CodeAnalysisService {
       var fileBlankLines = 0;
       var fileCommentLines = 0;
       var complexityIndicators = 0;
+      var firstComplexityLine = 0;
+      var hasCode = false;
       var insideBlockComment = false;
 
       totalLines += lines.length;
@@ -161,17 +221,26 @@ class CodeAnalysisService {
           codeLines++;
           fileCodeLines++;
 
-          complexityIndicators += _complexityPattern.allMatches(line).length;
+          final lineComplexity = _complexityPattern.allMatches(line).length;
+          complexityIndicators += lineComplexity;
+          if (lineComplexity > 0 && firstComplexityLine == 0) {
+            firstComplexityLine = lineNumber;
+          }
+          hasCode = true;
         }
 
-        final todos = _todoPattern.allMatches(line).length;
-        final fixmes = _fixmePattern.allMatches(line).length;
+        final hasCommentText =
+            commentResult.$1 || _hasInlineComment(line, path);
+        final todos = hasCommentText ? _todoPattern.allMatches(line).length : 0;
+        final fixmes = hasCommentText
+            ? _fixmePattern.allMatches(line).length
+            : 0;
 
         todoCount += todos;
         fixmeCount += fixmes;
 
         if (todos > 0) {
-          issues.add(
+          addIssue(
             CodeAnalysisIssue(
               title: 'TODO comment',
               description: 'This line contains a TODO comment.',
@@ -183,7 +252,7 @@ class CodeAnalysisService {
         }
 
         if (fixmes > 0) {
-          issues.add(
+          addIssue(
             CodeAnalysisIssue(
               title: 'FIXME comment',
               description: 'This line contains a FIXME comment.',
@@ -197,7 +266,7 @@ class CodeAnalysisService {
         if (_containsPossibleSecret(line)) {
           possibleSecretsCount++;
 
-          issues.add(
+          addIssue(
             CodeAnalysisIssue(
               title: 'Possible hardcoded secret',
               description:
@@ -214,7 +283,7 @@ class CodeAnalysisService {
       if (lines.length > _largeFileThreshold) {
         largeFilesCount++;
 
-        issues.add(
+        addIssue(
           CodeAnalysisIssue(
             title: 'Large source file',
             description:
@@ -222,6 +291,36 @@ class CodeAnalysisService {
                 'Consider splitting it into smaller modules.',
             filePath: path,
             lineNumber: 1,
+            severity: 'warning',
+          ),
+        );
+      }
+
+      if (!hasCode) {
+        addIssue(
+          CodeAnalysisIssue(
+            title: 'Empty or comment-only source file',
+            description:
+                'No executable source lines were found in this file. '
+                'Confirm that the file is intentional or remove it.',
+            filePath: path,
+            lineNumber: 1,
+            severity: 'warning',
+          ),
+        );
+      }
+
+      if (complexityIndicators >= _complexityWarningThreshold) {
+        addIssue(
+          CodeAnalysisIssue(
+            title: 'High control-flow density',
+            description:
+                'This file contains $complexityIndicators control-flow and '
+                'boolean-operator indicators. This is a heuristic signal, '
+                'not a full complexity measurement; consider reviewing the '
+                'largest functions.',
+            filePath: path,
+            lineNumber: firstComplexityLine,
             severity: 'warning',
           ),
         );
@@ -244,6 +343,14 @@ class CodeAnalysisService {
       todos: todoCount,
       fixmes: fixmeCount,
       possibleSecrets: possibleSecretsCount,
+      complexFiles: fileAnalyses
+          .where(
+            (file) => file.complexityIndicators >= _complexityWarningThreshold,
+          )
+          .length,
+      suspiciousFiles: issues
+          .where((issue) => issue.title == 'Empty or comment-only source file')
+          .length,
     );
 
     return CodeAnalysisResult(
@@ -271,6 +378,8 @@ class CodeAnalysisService {
     required int todos,
     required int fixmes,
     required int possibleSecrets,
+    required int complexFiles,
+    required int suspiciousFiles,
   }) {
     var score = 100;
 
@@ -278,8 +387,41 @@ class CodeAnalysisService {
     score -= todos;
     score -= fixmes * 3;
     score -= possibleSecrets * 15;
+    score -= complexFiles * 4;
+    score -= suspiciousFiles * 3;
 
     return score.clamp(0, 100).toInt();
+  }
+
+  bool _isSourceFile(String path) {
+    final normalizedPath = path.toLowerCase().replaceAll('\\', '/');
+    final segments = normalizedPath.split('/');
+    final name = segments.last;
+    final extension = name.contains('.') ? '.${name.split('.').last}' : '';
+
+    return _sourceExtensions.contains(extension) &&
+        !segments.any(_excludedDirectories.contains) &&
+        !name.endsWith('.g.dart') &&
+        !name.endsWith('.freezed.dart') &&
+        !name.endsWith('.min.js') &&
+        !name.endsWith('.min.css');
+  }
+
+  bool _hasInlineComment(String line, String filePath) {
+    final extension = p.extension(filePath).toLowerCase();
+    final markers =
+        extension == '.py' || extension == '.sh' || extension == '.rb'
+        ? const ['#']
+        : extension == '.html' || extension == '.htm'
+        ? const ['<!--']
+        : const ['//', '/*'];
+
+    return markers.any((marker) {
+      final commentStart = line.indexOf(marker);
+      if (commentStart < 0) return false;
+      final comment = line.substring(commentStart);
+      return _todoPattern.hasMatch(comment) || _fixmePattern.hasMatch(comment);
+    });
   }
 
   (bool, bool) _isCommentLine(

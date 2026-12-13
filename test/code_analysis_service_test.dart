@@ -90,4 +90,60 @@ def hello():
     expect(result.healthScore, 100);
     expect(result.totalLines, 0);
   });
+
+  test('reports an empty fetched source file at line one', () {
+    final result = CodeAnalysisService().analyze({'lib/empty.dart': ''});
+
+    expect(result.filesAnalyzed, 1);
+    expect(result.totalLines, 0);
+    expect(result.issues.single.title, 'Empty or comment-only source file');
+    expect(result.issues.single.filePath, 'lib/empty.dart');
+    expect(result.issues.single.lineNumber, 1);
+  });
+
+  test('counts TODO and FIXME markers in comments, not string literals', () {
+    final result = CodeAnalysisService().analyze({
+      'lib/notes.dart':
+          'const label = "TODO: not a comment";\n'
+          'run(); // TODO: follow up\n'
+          '/* FIXME: inspect */',
+    });
+
+    expect(result.todoCount, 1);
+    expect(result.fixmeCount, 1);
+    expect(
+      result.issues.map((issue) => (issue.title, issue.lineNumber)),
+      containsAll([('TODO comment', 2), ('FIXME comment', 3)]),
+    );
+  });
+
+  test(
+    'ignores non-source and generated files and flags supported concerns',
+    () {
+      final result = CodeAnalysisService().analyze({
+        'README.md': 'TODO: this is documentation, not source',
+        'build/generated.dart': 'TODO: generated code',
+        'lib/empty.dart': ' // only a comment\n',
+        'lib/complex.dart': List.filled(
+          20,
+          'if (one && two) { call(); }',
+        ).join('\n'),
+      });
+
+      expect(result.filesAnalyzed, 2);
+      expect(result.todoCount, 0);
+      expect(
+        result.issues.map((issue) => issue.title),
+        containsAll([
+          'Empty or comment-only source file',
+          'High control-flow density',
+        ]),
+      );
+      expect(
+        result.issues.map((issue) => issue.severity),
+        everyElement(anyOf('warning', 'critical', 'info')),
+      );
+      expect(result.issues.every((issue) => issue.lineNumber > 0), isTrue);
+    },
+  );
 }

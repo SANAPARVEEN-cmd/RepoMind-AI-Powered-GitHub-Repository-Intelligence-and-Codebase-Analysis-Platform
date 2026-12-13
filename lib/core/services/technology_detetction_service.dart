@@ -2,6 +2,18 @@ import 'dart:convert';
 
 import 'github_service.dart';
 
+class LanguageDistribution {
+  final String language;
+  final int fileCount;
+  final double percentage;
+
+  const LanguageDistribution({
+    required this.language,
+    required this.fileCount,
+    required this.percentage,
+  });
+}
+
 class DetectedTechnology {
   final String name;
   final String category;
@@ -17,6 +29,103 @@ class DetectedTechnology {
 }
 
 class TechnologyDetectionService {
+  static const Map<String, String> _sourceLanguages = {
+    '.dart': 'Dart',
+    '.py': 'Python',
+    '.js': 'JavaScript',
+    '.jsx': 'JavaScript',
+    '.mjs': 'JavaScript',
+    '.cjs': 'JavaScript',
+    '.ts': 'TypeScript',
+    '.tsx': 'TypeScript',
+    '.java': 'Java',
+    '.kt': 'Kotlin',
+    '.kts': 'Kotlin',
+    '.swift': 'Swift',
+    '.go': 'Go',
+    '.rs': 'Rust',
+    '.php': 'PHP',
+    '.cs': 'C#',
+    '.c': 'C',
+    '.h': 'C',
+    '.cc': 'C++',
+    '.cpp': 'C++',
+    '.hpp': 'C++',
+    '.rb': 'Ruby',
+    '.sh': 'Shell',
+    '.sql': 'SQL',
+    '.html': 'HTML',
+    '.htm': 'HTML',
+    '.css': 'CSS',
+    '.scss': 'CSS',
+    '.sass': 'CSS',
+    '.vue': 'Vue',
+    '.svelte': 'Svelte',
+  };
+
+  static const Set<String> _excludedDirectories = {
+    '.git',
+    '.dart_tool',
+    'build',
+    'coverage',
+    'dist',
+    'generated',
+    'node_modules',
+    'out',
+    'pods',
+    'target',
+    'vendor',
+  };
+
+  List<LanguageDistribution> languageDistribution(List<GitHubFileEntry> files) {
+    final counts = <String, int>{};
+
+    for (final file in files) {
+      if (file.isFolder) continue;
+
+      final path = file.path.toLowerCase().replaceAll('\\', '/');
+      final segments = path.split('/');
+      final name = segments.last;
+
+      if (segments.any(_excludedDirectories.contains) ||
+          name.endsWith('.g.dart') ||
+          name.endsWith('.freezed.dart') ||
+          name.endsWith('.min.js') ||
+          name.endsWith('.min.css')) {
+        continue;
+      }
+
+      final extension = name.contains('.') ? '.${name.split('.').last}' : '';
+      final language = _sourceLanguages[extension];
+
+      if (language != null) {
+        counts.update(language, (count) => count + 1, ifAbsent: () => 1);
+      }
+    }
+
+    final total = counts.values.fold<int>(0, (sum, count) => sum + count);
+    if (total == 0) return const [];
+
+    final distribution =
+        counts.entries
+            .map(
+              (entry) => LanguageDistribution(
+                language: entry.key,
+                fileCount: entry.value,
+                percentage: entry.value * 100 / total,
+              ),
+            )
+            .toList()
+          ..sort((a, b) {
+            final countOrder = b.fileCount.compareTo(a.fileCount);
+            return countOrder != 0
+                ? countOrder
+                : a.language.compareTo(b.language);
+          });
+
+    return distribution;
+  }
+
   List<DetectedTechnology> detect(
     List<GitHubFileEntry> files, {
     Map<String, String> configurationFiles = const {},
