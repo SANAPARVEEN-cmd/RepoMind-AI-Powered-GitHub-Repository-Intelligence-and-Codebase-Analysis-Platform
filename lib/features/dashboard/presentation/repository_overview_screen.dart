@@ -2,10 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/constants/app_colors.dart';
+import '../../../core/services/github_service.dart';
+import '../../../core/services/technology_detetction_service.dart';
+import '../../../core/services/code_analysis_service.dart';
+
 import '../../dashboard/presentation/repository_structure_tab.dart';
 import '../../dashboard/presentation/code_health_analysis_section.dart';
 import '../../dashboard/presentation/technical_debt_analysis_section.dart';
-
 import '../../dashboard/presentation/architecture_analysis_section.dart';
 import '../../dashboard/presentation/ai_repository_insights_section.dart';
 import '../../dashboard/presentation/readme_generator_section.dart';
@@ -25,6 +28,10 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
 
+  final GitHubService _githubService = GitHubService();
+
+  late Future<GitHubRepositoryData> _repositoryFuture;
+
   String get repositoryName {
     final uri = Uri.tryParse(widget.repositoryUrl);
     final segments = uri?.pathSegments ?? [];
@@ -39,13 +46,65 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
   @override
   void initState() {
     super.initState();
+
     _tabController = TabController(length: 3, vsync: this);
+
+    _repositoryFuture = _githubService.fetchRepository(widget.repositoryUrl);
   }
 
   @override
   void dispose() {
     _tabController.dispose();
+    _githubService.dispose();
     super.dispose();
+  }
+
+  Widget _buildRepositoryError(String message) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.cloud_off_rounded,
+              color: AppColors.danger,
+              size: 48,
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              'Repository Loading Failed',
+              style: TextStyle(
+                color: AppColors.textPrimary,
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: AppColors.textSecondary,
+                fontSize: 13,
+              ),
+            ),
+            const SizedBox(height: 20),
+            ElevatedButton.icon(
+              onPressed: () {
+                setState(() {
+                  _repositoryFuture = _githubService.fetchRepository(
+                    widget.repositoryUrl,
+                  );
+                });
+              },
+              icon: const Icon(Icons.refresh),
+              label: const Text('Try Again'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _copyRepositoryUrl() {
@@ -92,8 +151,7 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
               ),
               const SizedBox(height: 20),
               const Text(
-                'Sample data. Real values will be fetched '
-                'through GitHub API integration.',
+                'Repository metrics are fetched directly from GitHub.',
                 style: TextStyle(color: AppColors.textMuted, fontSize: 11),
               ),
             ],
@@ -103,8 +161,6 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
     );
   }
 
-  // Keeps dashboard content centered and prevents
-  // excessive stretching on wide desktop screens.
   Widget _buildResponsivePage(Widget child) {
     return Center(
       child: ConstrainedBox(
@@ -150,15 +206,59 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
         ),
       ),
       body: SafeArea(
-        child: TabBarView(
-          controller: _tabController,
-          children: [
-            _buildResponsivePage(_buildOverviewTab()),
-            _buildResponsivePage(
-              RepositoryStructureTab(repositoryName: repositoryName),
-            ),
-            _buildResponsivePage(_InsightsTab()),
-          ],
+        child: FutureBuilder<GitHubRepositoryData>(
+          future: _repositoryFuture,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircularProgressIndicator(color: AppColors.primaryLight),
+                    SizedBox(height: 16),
+                    Text(
+                      'Fetching repository from GitHub...',
+                      style: TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }
+
+            if (snapshot.hasError) {
+              return _buildRepositoryError(snapshot.error.toString());
+            }
+
+            final data = snapshot.data;
+
+            if (data == null) {
+              return _buildRepositoryError('No repository data was returned.');
+            }
+
+            // REAL CODE ANALYSIS
+            // Uses source code fetched from GitHub.
+            final codeAnalysis = CodeAnalysisService().analyze(
+              data.sourceFiles,
+            );
+
+            return TabBarView(
+              controller: _tabController,
+              children: [
+                _buildResponsivePage(_buildOverviewTab(data, codeAnalysis)),
+                _buildResponsivePage(
+                  RepositoryStructureTab(
+                    repositoryName: data.fullName,
+                    files: data.files,
+                    treeTruncated: data.treeTruncated,
+                  ),
+                ),
+                _buildResponsivePage(const _InsightsTab()),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -168,11 +268,14 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
   // OVERVIEW TAB
   // --------------------------------------------------
 
-  Widget _buildOverviewTab() {
+  Widget _buildOverviewTab(
+    GitHubRepositoryData data,
+    CodeAnalysisResult codeAnalysis,
+  ) {
     return ListView(
       padding: const EdgeInsets.all(18),
       children: [
-        _buildRepositoryHeader(),
+        _buildRepositoryHeader(data),
 
         const SizedBox(height: 16),
 
@@ -184,7 +287,6 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
 
         const SizedBox(height: 12),
 
-        // Responsive metric grid
         LayoutBuilder(
           builder: (context, constraints) {
             final isDesktop = constraints.maxWidth >= 700;
@@ -200,7 +302,7 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
                 _MetricCard(
                   icon: Icons.star_outline_rounded,
                   label: 'Stars',
-                  value: '2.4k',
+                  value: data.stars.toString(),
                   color: const Color(0xFFFBBF24),
                   onTap: () => _showMetricDetails(
                     'Stars',
@@ -211,7 +313,7 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
                 _MetricCard(
                   icon: Icons.call_split_rounded,
                   label: 'Forks',
-                  value: '380',
+                  value: data.forks.toString(),
                   color: AppColors.cyan,
                   onTap: () => _showMetricDetails(
                     'Forks',
@@ -222,7 +324,7 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
                 _MetricCard(
                   icon: Icons.visibility_outlined,
                   label: 'Watchers',
-                  value: '156',
+                  value: data.watchers.toString(),
                   color: AppColors.primaryLight,
                   onTap: () => _showMetricDetails(
                     'Watchers',
@@ -233,7 +335,10 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
                 _MetricCard(
                   icon: Icons.insert_drive_file_outlined,
                   label: 'Files',
-                  value: '124',
+                  value: data.files
+                      .where((file) => !file.isFolder)
+                      .length
+                      .toString(),
                   color: AppColors.success,
                   onTap: () {
                     _tabController.animateTo(1);
@@ -246,31 +351,30 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
 
         const SizedBox(height: 26),
 
-        _sectionHeading('Technology Stack', 'Detected technologies · Sample'),
+        _sectionHeading(
+          'Technology Stack',
+          'Automatically detected from repository files',
+        ),
 
         const SizedBox(height: 12),
 
-        _Panel(
-          child: Wrap(
-            spacing: 9,
-            runSpacing: 10,
-            children: const [
-              _TechChip(label: 'Flutter'),
-              _TechChip(label: 'Dart'),
-              _TechChip(label: 'Firebase'),
-              _TechChip(label: 'REST API'),
-              _TechChip(label: 'Material UI'),
-            ],
-          ),
-        ),
+        _buildTechnologyStack(data),
 
         const SizedBox(height: 26),
 
-        _sectionHeading('Code Health', 'Illustrative score'),
+        _sectionHeading('Code Health', 'Calculated from fetched source code'),
 
         const SizedBox(height: 12),
 
-        _buildCodeHealth(),
+        _buildCodeHealth(codeAnalysis),
+
+        const SizedBox(height: 18),
+
+        _buildCodeMetrics(codeAnalysis),
+
+        const SizedBox(height: 18),
+
+        _buildCodeIssues(codeAnalysis),
 
         const SizedBox(height: 26),
 
@@ -334,7 +438,169 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
     );
   }
 
-  Widget _buildRepositoryHeader() {
+  // --------------------------------------------------
+  // TECHNOLOGY STACK
+  // --------------------------------------------------
+
+  Widget _buildTechnologyStack(GitHubRepositoryData data) {
+    final technologies = TechnologyDetectionService().detect(
+      data.files,
+      configurationFiles: data.configurationFiles,
+    );
+
+    if (technologies.isEmpty) {
+      return _Panel(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'No recognizable technologies found',
+              style: TextStyle(
+                color: AppColors.textPrimary,
+                fontWeight: FontWeight.w600,
+                fontSize: 13,
+              ),
+            ),
+            const SizedBox(height: 7),
+            const Text(
+              'The repository file tree did not contain enough recognizable '
+              'configuration or source files to identify its technology stack.',
+              style: TextStyle(
+                color: AppColors.textSecondary,
+                fontSize: 11,
+                height: 1.5,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Default branch: ${data.defaultBranch}',
+              style: const TextStyle(color: AppColors.textMuted, fontSize: 10),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final categories = <String, List<DetectedTechnology>>{};
+
+    for (final technology in technologies) {
+      categories.putIfAbsent(technology.category, () => []).add(technology);
+    }
+
+    return _Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.auto_awesome_rounded,
+                color: AppColors.success,
+                size: 17,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '${technologies.length} technologies detected',
+                style: const TextStyle(
+                  color: AppColors.success,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+
+          ...categories.entries.map((entry) {
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 13),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    entry.key,
+                    style: const TextStyle(
+                      color: AppColors.textMuted,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.5,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: entry.value
+                        .map((technology) => _TechChip(label: technology.name))
+                        .toList(),
+                  ),
+                ],
+              ),
+            );
+          }),
+
+          const Divider(color: AppColors.border, height: 18),
+
+          const Text(
+            'Detection evidence',
+            style: TextStyle(
+              color: AppColors.textPrimary,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+
+          const SizedBox(height: 8),
+
+          ...technologies.map(
+            (technology) => Padding(
+              padding: const EdgeInsets.only(bottom: 7),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.check_circle_outline_rounded,
+                    color: AppColors.success,
+                    size: 14,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '${technology.name}: ${technology.evidence}',
+                      style: const TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 10,
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 4),
+
+          const Text(
+            'Detected from file names and extensions. '
+            'Dependency-level verification will be added when '
+            'repository file contents are inspected.',
+            style: TextStyle(
+              color: AppColors.textMuted,
+              fontSize: 10,
+              height: 1.5,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // --------------------------------------------------
+  // REPOSITORY HEADER
+  // --------------------------------------------------
+
+  Widget _buildRepositoryHeader(GitHubRepositoryData data) {
     return _Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -360,7 +626,7 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      repositoryName,
+                      data.fullName,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -370,22 +636,16 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
                       ),
                     ),
                     const SizedBox(height: 5),
-                    const Row(
-                      children: [
-                        Icon(
-                          Icons.public_rounded,
-                          color: AppColors.success,
-                          size: 13,
-                        ),
-                        SizedBox(width: 5),
-                        Text(
-                          'GitHub repository',
-                          style: TextStyle(
-                            color: AppColors.textMuted,
-                            fontSize: 11,
-                          ),
-                        ),
-                      ],
+                    Text(
+                      data.description.isEmpty
+                          ? 'No repository description provided.'
+                          : data.description,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 11,
+                      ),
                     ),
                   ],
                 ),
@@ -435,14 +695,22 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
 
           const SizedBox(height: 14),
 
-          const Row(
+          Row(
             children: [
-              Icon(Icons.info_outline_rounded, color: AppColors.cyan, size: 15),
-              SizedBox(width: 6),
+              const Icon(
+                Icons.check_circle_outline_rounded,
+                color: AppColors.success,
+                size: 15,
+              ),
+              const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  'Preview dashboard · Sample repository data',
-                  style: TextStyle(color: AppColors.textMuted, fontSize: 10),
+                  'Live GitHub data · Branch: ${data.defaultBranch}'
+                  '${data.treeTruncated ? ' · File tree is truncated by GitHub' : ''}',
+                  style: const TextStyle(
+                    color: AppColors.textMuted,
+                    fontSize: 10,
+                  ),
                 ),
               ),
             ],
@@ -451,6 +719,10 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
       ),
     );
   }
+
+  // --------------------------------------------------
+  // DOCUMENTATION BUTTON
+  // --------------------------------------------------
 
   Widget _buildDocumentationButton() {
     return InkWell(
@@ -521,7 +793,29 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
     );
   }
 
-  Widget _buildCodeHealth() {
+  // --------------------------------------------------
+  // REAL CODE HEALTH
+  // --------------------------------------------------
+
+  Widget _buildCodeHealth(CodeAnalysisResult analysis) {
+    final score = analysis.codeHealthScore;
+
+    final scoreColor = score == null
+        ? AppColors.textMuted
+        : score >= 80
+        ? AppColors.success
+        : score >= 60
+        ? AppColors.warning
+        : AppColors.danger;
+
+    final description = !analysis.hasSourceFiles
+        ? 'No source files were available for analysis.'
+        : score! >= 80
+        ? 'Good results in the analyzed source files.'
+        : score >= 60
+        ? 'Some areas need attention.'
+        : 'Several potential quality concerns were detected.';
+
     return _Panel(
       child: Row(
         children: [
@@ -532,25 +826,25 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
               fit: StackFit.expand,
               children: [
                 CircularProgressIndicator(
-                  value: 0.82,
+                  value: score == null ? 0 : score / 100,
                   strokeWidth: 8,
                   strokeCap: StrokeCap.round,
                   backgroundColor: AppColors.border,
-                  valueColor: const AlwaysStoppedAnimation(AppColors.success),
+                  valueColor: AlwaysStoppedAnimation(scoreColor),
                 ),
-                const Center(
+                Center(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        '82',
-                        style: TextStyle(
+                        score?.toString() ?? '--',
+                        style: const TextStyle(
                           color: AppColors.textPrimary,
                           fontSize: 25,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
-                      Text(
+                      const Text(
                         '/100',
                         style: TextStyle(
                           color: AppColors.textMuted,
@@ -566,26 +860,39 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
 
           const SizedBox(width: 20),
 
-          const Expanded(
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Good code health',
+                  score == null
+                      ? 'Analysis unavailable'
+                      : score >= 80
+                      ? 'Good code health'
+                      : score >= 60
+                      ? 'Needs improvement'
+                      : 'Poor code health',
                   style: TextStyle(
-                    color: AppColors.success,
+                    color: scoreColor,
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                SizedBox(height: 7),
+                const SizedBox(height: 7),
                 Text(
-                  'A sample score representing code quality, '
-                  'maintainability and structure.',
-                  style: TextStyle(
+                  description,
+                  style: const TextStyle(
                     color: AppColors.textSecondary,
                     fontSize: 12,
                     height: 1.5,
+                  ),
+                ),
+                const SizedBox(height: 7),
+                Text(
+                  '${analysis.analyzedFiles} source files analyzed',
+                  style: const TextStyle(
+                    color: AppColors.textMuted,
+                    fontSize: 10,
                   ),
                 ),
               ],
@@ -595,6 +902,250 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
       ),
     );
   }
+
+  // --------------------------------------------------
+  // REAL SOURCE CODE METRICS
+  // --------------------------------------------------
+
+  Widget _buildCodeMetrics(CodeAnalysisResult analysis) {
+    Widget metric(String label, String value, IconData icon) {
+      return Expanded(
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: AppColors.surfaceInput,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, color: AppColors.primaryLight, size: 18),
+              const SizedBox(height: 9),
+              Text(
+                value,
+                style: const TextStyle(
+                  color: AppColors.textPrimary,
+                  fontSize: 19,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                style: const TextStyle(
+                  color: AppColors.textMuted,
+                  fontSize: 10,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return _Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Source Code Metrics',
+            style: TextStyle(
+              color: AppColors.textPrimary,
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+
+          const SizedBox(height: 14),
+
+          Row(
+            children: [
+              metric(
+                'Analyzed files',
+                analysis.analyzedFiles.toString(),
+                Icons.insert_drive_file_outlined,
+              ),
+              const SizedBox(width: 10),
+              metric(
+                'Total lines',
+                analysis.totalLines.toString(),
+                Icons.format_list_numbered,
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 10),
+
+          Row(
+            children: [
+              metric(
+                'Code lines',
+                analysis.codeLines.toString(),
+                Icons.code_rounded,
+              ),
+              const SizedBox(width: 10),
+              metric(
+                'Blank lines',
+                analysis.blankLines.toString(),
+                Icons.space_bar_rounded,
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 14),
+
+          const Divider(color: AppColors.border),
+
+          const SizedBox(height: 8),
+
+          _metricText('Comment lines', analysis.commentLines),
+          _metricText('TODO items', analysis.todoCount),
+          _metricText('FIXME items', analysis.fixmeCount),
+          _metricText('Large files', analysis.largeFileCount),
+          _metricText('Possible secrets', analysis.possibleSecretCount),
+        ],
+      ),
+    );
+  }
+
+  Widget _metricText(String label, int value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              color: AppColors.textSecondary,
+              fontSize: 12,
+            ),
+          ),
+          Text(
+            value.toString(),
+            style: const TextStyle(
+              color: AppColors.textPrimary,
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // --------------------------------------------------
+  // REAL CODE ISSUES
+  // --------------------------------------------------
+
+  Widget _buildCodeIssues(CodeAnalysisResult analysis) {
+    if (!analysis.hasSourceFiles) {
+      return const _Panel(
+        child: Text(
+          'No source code was fetched. Try another public repository.',
+          style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+        ),
+      );
+    }
+
+    if (analysis.issues.isEmpty) {
+      return const _Panel(
+        child: Row(
+          children: [
+            Icon(Icons.check_circle_outline, color: AppColors.success),
+            SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'No issues detected by the current analysis rules.',
+                style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return _Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Detected Code Issues',
+            style: TextStyle(
+              color: AppColors.textPrimary,
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+
+          const SizedBox(height: 12),
+
+          ...analysis.issues.take(10).map((issue) {
+            final color = issue.severity == 'critical'
+                ? AppColors.danger
+                : issue.severity == 'warning'
+                ? AppColors.warning
+                : AppColors.cyan;
+
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 13),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.error_outline_rounded, color: color, size: 18),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          issue.type.replaceAll('_', ' ').toUpperCase(),
+                          style: TextStyle(
+                            color: color,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          issue.message,
+                          style: const TextStyle(
+                            color: AppColors.textSecondary,
+                            fontSize: 11,
+                            height: 1.5,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${issue.filePath}'
+                          '${issue.lineNumber != null ? ' : line ${issue.lineNumber}' : ''}',
+                          style: const TextStyle(
+                            color: AppColors.textMuted,
+                            fontSize: 10,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }),
+
+          if (analysis.issues.length > 10)
+            Text(
+              'Showing 10 of ${analysis.issues.length} detected issues.',
+              style: const TextStyle(color: AppColors.textMuted, fontSize: 10),
+            ),
+        ],
+      ),
+    );
+  }
+
+  // --------------------------------------------------
+  // REPOSITORY ACTIVITY
+  // --------------------------------------------------
 
   Widget _buildActivity() {
     final activities = [
@@ -649,6 +1200,10 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
     );
   }
 
+  // --------------------------------------------------
+  // SECTION HEADING
+  // --------------------------------------------------
+
   Widget _sectionHeading(String title, String subtitle) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -669,301 +1224,6 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
       ],
     );
   }
-}
-
-// --------------------------------------------------
-// FILE EXPLORER TAB
-// --------------------------------------------------
-
-class _FilesTab extends StatefulWidget {
-  @override
-  State<_FilesTab> createState() => _FilesTabState();
-}
-
-class _FilesTabState extends State<_FilesTab> {
-  final TextEditingController _searchController = TextEditingController();
-
-  String _searchQuery = '';
-  String _selectedFilter = 'All';
-
-  final List<_RepositoryFile> _files = const [
-    _RepositoryFile(
-      name: 'README.md',
-      description: 'Project documentation',
-      category: 'Docs',
-      icon: Icons.description_outlined,
-    ),
-    _RepositoryFile(
-      name: 'pubspec.yaml',
-      description: 'Dependencies and configuration',
-      category: 'Config',
-      icon: Icons.settings_outlined,
-    ),
-    _RepositoryFile(
-      name: 'main.dart',
-      description: 'Application entry point',
-      category: 'Code',
-      icon: Icons.code_rounded,
-    ),
-    _RepositoryFile(
-      name: 'app_theme.dart',
-      description: 'Application theme configuration',
-      category: 'Code',
-      icon: Icons.palette_outlined,
-    ),
-    _RepositoryFile(
-      name: 'assets/',
-      description: 'Images and static assets',
-      category: 'Folder',
-      icon: Icons.folder_outlined,
-    ),
-    _RepositoryFile(
-      name: 'analysis_options.yaml',
-      description: 'Linting and analysis rules',
-      category: 'Config',
-      icon: Icons.rule_folder_outlined,
-    ),
-  ];
-
-  @override
-  void dispose() {
-    _searchController.dispose();
-    super.dispose();
-  }
-
-  void _showFileDetails(_RepositoryFile file) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: AppColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (context) {
-        return Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(file.icon, color: AppColors.primaryLight, size: 30),
-              const SizedBox(height: 14),
-              Text(
-                file.name,
-                style: const TextStyle(
-                  color: AppColors.textPrimary,
-                  fontSize: 19,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                file.description,
-                style: const TextStyle(
-                  color: AppColors.textSecondary,
-                  fontSize: 13,
-                ),
-              ),
-              const SizedBox(height: 15),
-              Text(
-                'Category: ${file.category}',
-                style: const TextStyle(
-                  color: AppColors.textMuted,
-                  fontSize: 12,
-                ),
-              ),
-              const SizedBox(height: 10),
-              const Text(
-                'File preview will be connected to the GitHub API later.',
-                style: TextStyle(color: AppColors.textMuted, fontSize: 11),
-              ),
-              const SizedBox(height: 15),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final filteredFiles = _files.where((file) {
-      final matchesSearch = file.name.toLowerCase().contains(
-        _searchQuery.toLowerCase(),
-      );
-
-      final matchesFilter =
-          _selectedFilter == 'All' || file.category == _selectedFilter;
-
-      return matchesSearch && matchesFilter;
-    }).toList();
-
-    return ListView(
-      padding: const EdgeInsets.all(18),
-      children: [
-        const Text(
-          'Repository Explorer',
-          style: TextStyle(
-            color: AppColors.textPrimary,
-            fontSize: 21,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        const SizedBox(height: 6),
-        const Text(
-          'Search and explore important repository files.',
-          style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
-        ),
-        const SizedBox(height: 20),
-
-        TextField(
-          controller: _searchController,
-          onChanged: (value) {
-            setState(() => _searchQuery = value);
-          },
-          style: const TextStyle(color: AppColors.textPrimary, fontSize: 13),
-          decoration: const InputDecoration(
-            hintText: 'Search files...',
-            prefixIcon: Icon(Icons.search_rounded),
-          ),
-        ),
-
-        const SizedBox(height: 16),
-
-        Wrap(
-          spacing: 8,
-          children: ['All', 'Code', 'Docs', 'Config', 'Folder'].map((filter) {
-            final selected = _selectedFilter == filter;
-
-            return ChoiceChip(
-              label: Text(filter),
-              selected: selected,
-              onSelected: (_) {
-                setState(() => _selectedFilter = filter);
-              },
-              selectedColor: AppColors.primary.withOpacity(0.2),
-              labelStyle: TextStyle(
-                color: selected
-                    ? AppColors.primaryLight
-                    : AppColors.textSecondary,
-                fontSize: 11,
-              ),
-              side: BorderSide(
-                color: selected ? AppColors.primary : AppColors.border,
-              ),
-            );
-          }).toList(),
-        ),
-
-        const SizedBox(height: 20),
-
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text(
-              'Files and folders',
-              style: TextStyle(
-                color: AppColors.textPrimary,
-                fontWeight: FontWeight.w700,
-                fontSize: 15,
-              ),
-            ),
-            Text(
-              '${filteredFiles.length} items',
-              style: const TextStyle(color: AppColors.textMuted, fontSize: 11),
-            ),
-          ],
-        ),
-
-        const SizedBox(height: 12),
-
-        if (filteredFiles.isEmpty)
-          const _Panel(
-            child: Center(
-              child: Padding(
-                padding: EdgeInsets.all(20),
-                child: Text(
-                  'No matching files found.',
-                  style: TextStyle(color: AppColors.textMuted),
-                ),
-              ),
-            ),
-          )
-        else
-          _Panel(
-            padding: EdgeInsets.zero,
-            child: Column(
-              children: filteredFiles.map((file) {
-                return Material(
-                  color: Colors.transparent,
-                  child: ListTile(
-                    onTap: () => _showFileDetails(file),
-                    leading: Container(
-                      height: 38,
-                      width: 38,
-                      decoration: BoxDecoration(
-                        color: AppColors.primary.withOpacity(0.12),
-                        borderRadius: BorderRadius.circular(11),
-                      ),
-                      child: Icon(
-                        file.icon,
-                        color: AppColors.primaryLight,
-                        size: 19,
-                      ),
-                    ),
-                    title: Text(
-                      file.name,
-                      style: const TextStyle(
-                        color: AppColors.textPrimary,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    subtitle: Text(
-                      file.description,
-                      style: const TextStyle(
-                        color: AppColors.textMuted,
-                        fontSize: 10,
-                      ),
-                    ),
-                    trailing: const Icon(
-                      Icons.chevron_right_rounded,
-                      color: AppColors.textMuted,
-                      size: 20,
-                    ),
-                  ),
-                );
-              }).toList(),
-            ),
-          ),
-
-        const SizedBox(height: 20),
-
-        const Text(
-          'Showing sample repository files. Live file discovery '
-          'will be implemented with GitHub integration.',
-          style: TextStyle(
-            color: AppColors.textMuted,
-            fontSize: 11,
-            height: 1.5,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _RepositoryFile {
-  final String name;
-  final String description;
-  final String category;
-  final IconData icon;
-
-  const _RepositoryFile({
-    required this.name,
-    required this.description,
-    required this.category,
-    required this.icon,
-  });
 }
 
 // --------------------------------------------------
@@ -1079,10 +1339,10 @@ class _InsightsTab extends StatelessWidget {
             ],
           ),
         ),
+
         const CodeHealthAnalysisSection(),
 
         const SizedBox(height: 28),
-        const SizedBox(height: 24),
 
         const Text(
           'Analysis Categories',
@@ -1101,10 +1361,13 @@ class _InsightsTab extends StatelessWidget {
             child: _InsightTile(insight: insight),
           );
         }),
+
         const TechnicalDebtAnalysisSection(),
         const ArchitectureAnalysisSection(),
         const AiRepositoryInsightsSection(),
+
         const SizedBox(height: 28),
+
         const ReadmeGeneratorSection(),
       ],
     );
