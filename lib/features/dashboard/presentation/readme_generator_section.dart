@@ -88,15 +88,15 @@ $technologies
 2. Navigate to the project directory.
 3. Install dependencies:
 
-\`\`\`bash
+```bash
 flutter pub get
-\`\`\`
+```
 
 4. Run the application:
 
-\`\`\`bash
+```bash
 flutter run
-\`\`\`
+```
 
 ## License
 
@@ -246,7 +246,7 @@ This project is licensed under the $_selectedLicense License.
           _fieldLabel('License'),
           const SizedBox(height: 7),
           DropdownButtonFormField<String>(
-            value: _selectedLicense,
+            initialValue: _selectedLicense,
             dropdownColor: AppColors.surfaceElevated,
             style: const TextStyle(color: AppColors.textPrimary, fontSize: 13),
             decoration: _inputDecoration('Select license'),

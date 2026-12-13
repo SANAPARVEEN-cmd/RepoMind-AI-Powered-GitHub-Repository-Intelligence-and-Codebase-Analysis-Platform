@@ -611,7 +611,7 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
                 height: 50,
                 width: 50,
                 decoration: BoxDecoration(
-                  color: AppColors.primary.withOpacity(0.14),
+                  color: AppColors.primary.withValues(alpha: 0.14),
                   borderRadius: BorderRadius.circular(15),
                 ),
                 child: const Icon(
@@ -748,7 +748,7 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
             Container(
               padding: const EdgeInsets.all(11),
               decoration: BoxDecoration(
-                color: AppColors.primary.withOpacity(0.13),
+                color: AppColors.primary.withValues(alpha: 0.13),
                 borderRadius: BorderRadius.circular(11),
               ),
               child: const Icon(
@@ -1118,8 +1118,7 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          '${issue.filePath}'
-                          '${issue.lineNumber != null ? ' : line ${issue.lineNumber}' : ''}',
+                          '${issue.filePath} : line ${issue.lineNumber}',
                           style: const TextStyle(
                             color: AppColors.textMuted,
                             fontSize: 10,
@@ -1299,9 +1298,11 @@ class _InsightsTab extends StatelessWidget {
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: AppColors.primary.withOpacity(0.10),
+            color: AppColors.primary.withValues(alpha: 0.10),
             borderRadius: BorderRadius.circular(15),
-            border: Border.all(color: AppColors.primary.withOpacity(0.25)),
+            border: Border.all(
+              color: AppColors.primary.withValues(alpha: 0.25),
+            ),
           ),
           child: const Row(
             children: [
@@ -1410,7 +1411,7 @@ class _InsightTile extends StatelessWidget {
           height: 40,
           width: 40,
           decoration: BoxDecoration(
-            color: AppColors.primary.withOpacity(0.12),
+            color: AppColors.primary.withValues(alpha: 0.12),
             borderRadius: BorderRadius.circular(12),
           ),
           child: Icon(insight.icon, color: AppColors.primaryLight, size: 20),
@@ -1529,9 +1530,9 @@ class _TechChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: AppColors.primary.withOpacity(0.10),
+        color: AppColors.primary.withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.primary.withOpacity(0.25)),
+        border: Border.all(color: AppColors.primary.withValues(alpha: 0.25)),
       ),
       child: Text(
         label,
@@ -1547,15 +1548,14 @@ class _TechChip extends StatelessWidget {
 
 class _Panel extends StatelessWidget {
   final Widget child;
-  final EdgeInsetsGeometry padding;
 
-  const _Panel({required this.child, this.padding = const EdgeInsets.all(16)});
+  const _Panel({required this.child});
 
   @override
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: padding,
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(16),

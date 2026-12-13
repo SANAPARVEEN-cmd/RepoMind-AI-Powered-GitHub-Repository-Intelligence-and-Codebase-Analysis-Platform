@@ -499,7 +499,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ],
             ),
           ),
-          if (trailing != null) trailing,
+          ?trailing,
         ],
       ),
     );

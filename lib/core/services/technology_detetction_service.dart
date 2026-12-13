@@ -85,7 +85,14 @@ class TechnologyDetectionService {
 
     // Configuration file contents.
     final packageJson = _decodeJson(content('package.json'));
-    final pubspec = content('pubspec.yaml');
+    final pubspecs = configurationFiles.entries
+        .where(
+          (entry) =>
+              entry.key.toLowerCase() == 'pubspec.yaml' ||
+              entry.key.toLowerCase().endsWith('/pubspec.yaml'),
+        )
+        .map((entry) => entry.value)
+        .toList();
     final requirements = content('requirements.txt');
     final pyproject = content('pyproject.toml');
     final composer = _decodeJson(content('composer.json'));
@@ -108,21 +115,20 @@ class TechnologyDetectionService {
     }
 
     // Flutter and Dart packages.
-    if (has('pubspec.yaml') && dart > 0) {
-      add(
-        'Flutter',
-        'Frameworks & Platforms',
-        'pubspec.yaml and Dart source files',
-        1,
-      );
-    }
+    final flutterManifests = pubspecs
+        .where(
+          (pubspec) =>
+              pubspec.contains(RegExp(r'^[ \t]+flutter\s*:', multiLine: true)),
+        )
+        .length;
 
-    if (pubspec.contains(RegExp(r'^\s*flutter\s*:', multiLine: true))) {
+    if (flutterManifests > 0) {
       add(
         'Flutter',
         'Frameworks & Platforms',
-        'Flutter dependency found in pubspec.yaml',
-        1,
+        'Flutter dependency found in $flutterManifests pubspec.yaml '
+            'manifest${flutterManifests == 1 ? '' : 's'}',
+        flutterManifests,
       );
     }
 
@@ -222,13 +228,17 @@ class TechnologyDetectionService {
     }
 
     // Python ecosystem.
-    final pythonDependencies = (requirements + '\n' + pyproject).toLowerCase();
+    final pythonDependencies = '$requirements\n$pyproject'.toLowerCase();
 
-    if (has('manage.py') || pythonDependencies.contains('django')) {
+    final hasDjangoManageScript = paths.any(
+      (path) => path.split('/').last == 'manage.py',
+    );
+
+    if (hasDjangoManageScript || pythonDependencies.contains('django')) {
       add(
         'Django',
         'Frameworks & Platforms',
-        has('manage.py')
+        hasDjangoManageScript
             ? 'manage.py found'
             : 'Django dependency found in Python configuration',
         1,

@@ -14,7 +14,6 @@ class DocumentationScreen extends StatefulWidget {
 
 class _DocumentationScreenState extends State<DocumentationScreen> {
   int _selectedIndex = 0;
-  bool _sidebarOpen = false;
 
   final List<_DocumentationItem> _items = [
     _DocumentationItem(

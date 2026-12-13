@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import 'theme/app_theme.dart';
-import '../features/dashboard/presentation/login_screen.dart';
 import '../features/dashboard/presentation/auth_gate.dart';
 
 class RepoMindApp extends StatelessWidget {

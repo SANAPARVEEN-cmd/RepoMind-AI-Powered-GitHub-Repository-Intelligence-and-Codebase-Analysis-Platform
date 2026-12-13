@@ -125,7 +125,11 @@ class CodeAnalysisService {
     for (final entry in sourceFiles.entries) {
       final path = entry.key;
       final content = entry.value;
-      final lines = content.split('\n');
+      final lines = content.isEmpty ? <String>[] : content.split('\n');
+
+      if (lines.isNotEmpty && lines.last.isEmpty) {
+        lines.removeLast();
+      }
 
       var fileCodeLines = 0;
       var fileBlankLines = 0;

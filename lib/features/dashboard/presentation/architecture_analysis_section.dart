@@ -5,7 +5,7 @@ import '../../../core/constants/app_colors.dart';
 class ArchitectureAnalysisSection extends StatelessWidget {
   const ArchitectureAnalysisSection({super.key});
 
-  static const List<_ArchitectureLayer> layers = [
+  static const List<_ArchitectureLayer> _layers = [
     _ArchitectureLayer(
       title: 'Presentation Layer',
       subtitle: 'Screens, widgets and user interactions',
@@ -36,7 +36,7 @@ class ArchitectureAnalysisSection extends StatelessWidget {
     ),
   ];
 
-  static const List<_ArchitecturePattern> patterns = [
+  static const List<_ArchitecturePattern> _patterns = [
     _ArchitecturePattern(
       title: 'Layered Architecture',
       status: 'Likely',
@@ -63,7 +63,7 @@ class ArchitectureAnalysisSection extends StatelessWidget {
     ),
   ];
 
-  static const List<_ArchitectureRecommendation> recommendations = [
+  static const List<_ArchitectureRecommendation> _recommendations = [
     _ArchitectureRecommendation(
       title: 'Maintain clear layer boundaries',
       description:
@@ -131,7 +131,7 @@ class ArchitectureAnalysisSection extends StatelessWidget {
           'Explore the responsibilities of each layer',
         ),
         const SizedBox(height: 12),
-        ...layers.map(
+        ..._layers.map(
           (layer) => Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: _LayerCard(layer: layer),
@@ -152,7 +152,7 @@ class ArchitectureAnalysisSection extends StatelessWidget {
           'Potential patterns used in the project',
         ),
         const SizedBox(height: 12),
-        ...patterns.map(
+        ..._patterns.map(
           (pattern) => Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: _PatternCard(pattern: pattern),
@@ -165,7 +165,7 @@ class ArchitectureAnalysisSection extends StatelessWidget {
           'Suggested structural improvements',
         ),
         const SizedBox(height: 12),
-        ...recommendations.map(
+        ..._recommendations.map(
           (recommendation) => Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: _RecommendationCard(recommendation: recommendation),
@@ -188,9 +188,9 @@ class ArchitectureAnalysisSection extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(13),
       decoration: BoxDecoration(
-        color: AppColors.warning.withOpacity(0.07),
+        color: AppColors.warning.withValues(alpha: 0.07),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.warning.withOpacity(0.22)),
+        border: Border.all(color: AppColors.warning.withValues(alpha: 0.22)),
       ),
       child: const Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -225,7 +225,7 @@ class ArchitectureAnalysisSection extends StatelessWidget {
                 height: 46,
                 width: 46,
                 decoration: BoxDecoration(
-                  color: AppColors.primary.withOpacity(0.13),
+                  color: AppColors.primary.withValues(alpha: 0.13),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: const Icon(
@@ -261,7 +261,7 @@ class ArchitectureAnalysisSection extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
                 decoration: BoxDecoration(
-                  color: AppColors.warning.withOpacity(0.10),
+                  color: AppColors.warning.withValues(alpha: 0.10),
                   borderRadius: BorderRadius.circular(7),
                 ),
                 child: const Text(
@@ -513,7 +513,7 @@ class _LayerCard extends StatelessWidget {
             height: 40,
             width: 40,
             decoration: BoxDecoration(
-              color: layer.color.withOpacity(0.10),
+              color: layer.color.withValues(alpha: 0.10),
               borderRadius: BorderRadius.circular(11),
             ),
             child: Icon(layer.icon, color: layer.color, size: 20),
@@ -580,9 +580,9 @@ class _FlowNode extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.07),
+        color: color.withValues(alpha: 0.07),
         borderRadius: BorderRadius.circular(11),
-        border: Border.all(color: color.withOpacity(0.25)),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
       ),
       child: Row(
         children: [
@@ -698,7 +698,7 @@ class _RecommendationCard extends StatelessWidget {
             height: 38,
             width: 38,
             decoration: BoxDecoration(
-              color: AppColors.primary.withOpacity(0.12),
+              color: AppColors.primary.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(11),
             ),
             child: Icon(
@@ -736,7 +736,7 @@ class _RecommendationCard extends StatelessWidget {
                     vertical: 4,
                   ),
                   decoration: BoxDecoration(
-                    color: priorityColor.withOpacity(0.10),
+                    color: priorityColor.withValues(alpha: 0.10),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(

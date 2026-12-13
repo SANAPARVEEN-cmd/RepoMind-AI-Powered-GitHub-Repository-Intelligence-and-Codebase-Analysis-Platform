@@ -153,9 +153,9 @@ class _AiRepositoryInsightsSectionState
     return Container(
       padding: const EdgeInsets.all(13),
       decoration: BoxDecoration(
-        color: AppColors.warning.withOpacity(0.07),
+        color: AppColors.warning.withValues(alpha: 0.07),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.warning.withOpacity(0.22)),
+        border: Border.all(color: AppColors.warning.withValues(alpha: 0.22)),
       ),
       child: const Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -197,7 +197,7 @@ class _AiRepositoryInsightsSectionState
                 height: 42,
                 width: 42,
                 decoration: BoxDecoration(
-                  color: AppColors.primary.withOpacity(0.15),
+                  color: AppColors.primary.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: const Icon(
@@ -233,7 +233,7 @@ class _AiRepositoryInsightsSectionState
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
                 decoration: BoxDecoration(
-                  color: AppColors.warning.withOpacity(0.10),
+                  color: AppColors.warning.withValues(alpha: 0.10),
                   borderRadius: BorderRadius.circular(7),
                 ),
                 child: const Text(
@@ -322,7 +322,7 @@ class _AiRepositoryInsightsSectionState
                   ),
                   decoration: BoxDecoration(
                     color: isSelected
-                        ? AppColors.primary.withOpacity(0.18)
+                        ? AppColors.primary.withValues(alpha: 0.18)
                         : Colors.transparent,
                     borderRadius: BorderRadius.circular(9),
                   ),
@@ -565,7 +565,7 @@ class _AiRepositoryInsightsSectionState
                     ),
                     decoration: BoxDecoration(
                       color: selected
-                          ? AppColors.primary.withOpacity(0.18)
+                          ? AppColors.primary.withValues(alpha: 0.18)
                           : AppColors.surface,
                       borderRadius: BorderRadius.circular(20),
                       border: Border.all(
@@ -910,7 +910,7 @@ class _TechnologyCard extends StatelessWidget {
             height: 39,
             width: 39,
             decoration: BoxDecoration(
-              color: technology.color.withOpacity(0.10),
+              color: technology.color.withValues(alpha: 0.10),
               borderRadius: BorderRadius.circular(10),
             ),
             child: Icon(technology.icon, color: technology.color, size: 20),
@@ -1006,7 +1006,7 @@ class _RecommendationTile extends StatelessWidget {
         trailing: Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
           decoration: BoxDecoration(
-            color: priorityColor.withOpacity(0.10),
+            color: priorityColor.withValues(alpha: 0.10),
             borderRadius: BorderRadius.circular(6),
           ),
           child: Text(

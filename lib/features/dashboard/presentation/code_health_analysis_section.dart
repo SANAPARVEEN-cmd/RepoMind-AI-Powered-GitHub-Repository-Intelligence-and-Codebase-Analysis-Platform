@@ -8,7 +8,7 @@ class CodeHealthAnalysisSection extends StatelessWidget {
   // Illustrative values for the UI prototype.
   static const int overallScore = 82;
 
-  static const List<_HealthMetric> metrics = [
+  static const List<_HealthMetric> _metrics = [
     _HealthMetric(
       title: 'Maintainability',
       score: 85,
@@ -47,7 +47,7 @@ class CodeHealthAnalysisSection extends StatelessWidget {
     ),
   ];
 
-  static const List<_HealthIssue> issues = [
+  static const List<_HealthIssue> _issues = [
     _HealthIssue(
       title: 'Critical',
       count: 2,
@@ -74,7 +74,7 @@ class CodeHealthAnalysisSection extends StatelessWidget {
     ),
   ];
 
-  static const List<_Recommendation> recommendations = [
+  static const List<_Recommendation> _recommendations = [
     _Recommendation(
       title: 'Reduce complex functions',
       description:
@@ -145,7 +145,7 @@ class CodeHealthAnalysisSection extends StatelessWidget {
             'Explore individual quality dimensions',
           ),
           const SizedBox(height: 12),
-          ...metrics.map(
+          ..._metrics.map(
             (metric) => Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: _MetricExpansionCard(metric: metric),
@@ -168,7 +168,7 @@ class CodeHealthAnalysisSection extends StatelessWidget {
             'Suggested code quality improvements',
           ),
           const SizedBox(height: 12),
-          ...recommendations.map(
+          ..._recommendations.map(
             (recommendation) => Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: _RecommendationCard(recommendation: recommendation),
@@ -194,9 +194,9 @@ class CodeHealthAnalysisSection extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(13),
       decoration: BoxDecoration(
-        color: AppColors.warning.withOpacity(0.07),
+        color: AppColors.warning.withValues(alpha: 0.07),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.warning.withOpacity(0.22)),
+        border: Border.all(color: AppColors.warning.withValues(alpha: 0.22)),
       ),
       child: const Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -319,7 +319,7 @@ class CodeHealthAnalysisSection extends StatelessWidget {
                 ),
               ),
               Text(
-                '${issues.fold<int>(0, (sum, issue) => sum + issue.count)} total',
+                '${_issues.fold<int>(0, (sum, issue) => sum + issue.count)} total',
                 style: const TextStyle(
                   color: AppColors.textMuted,
                   fontSize: 11,
@@ -328,7 +328,7 @@ class CodeHealthAnalysisSection extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 18),
-          ...issues.map(
+          ..._issues.map(
             (issue) => Padding(
               padding: const EdgeInsets.only(bottom: 15),
               child: _IssueRow(issue: issue),
@@ -427,7 +427,7 @@ class _MetricExpansionCard extends StatelessWidget {
           height: 38,
           width: 38,
           decoration: BoxDecoration(
-            color: metric.color.withOpacity(0.10),
+            color: metric.color.withValues(alpha: 0.10),
             borderRadius: BorderRadius.circular(11),
           ),
           child: Icon(metric.icon, color: metric.color, size: 19),
@@ -563,7 +563,7 @@ class _RecommendationCard extends StatelessWidget {
             height: 38,
             width: 38,
             decoration: BoxDecoration(
-              color: AppColors.primary.withOpacity(0.12),
+              color: AppColors.primary.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(11),
             ),
             child: Icon(
@@ -601,7 +601,7 @@ class _RecommendationCard extends StatelessWidget {
                     vertical: 4,
                   ),
                   decoration: BoxDecoration(
-                    color: priorityColor.withOpacity(0.10),
+                    color: priorityColor.withValues(alpha: 0.10),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(

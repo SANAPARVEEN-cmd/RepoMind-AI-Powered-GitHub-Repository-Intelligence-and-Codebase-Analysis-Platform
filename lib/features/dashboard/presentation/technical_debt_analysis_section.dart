@@ -8,7 +8,7 @@ class TechnicalDebtAnalysisSection extends StatelessWidget {
   // Illustrative prototype values.
   static const int debtScore = 72;
 
-  static const List<_DebtSeverity> severities = [
+  static const List<_DebtSeverity> _severities = [
     _DebtSeverity(
       title: 'Critical',
       count: 2,
@@ -35,7 +35,7 @@ class TechnicalDebtAnalysisSection extends StatelessWidget {
     ),
   ];
 
-  static const List<_DebtCategory> categories = [
+  static const List<_DebtCategory> _categories = [
     _DebtCategory(
       title: 'Code Smells',
       count: 8,
@@ -74,7 +74,7 @@ class TechnicalDebtAnalysisSection extends StatelessWidget {
     ),
   ];
 
-  static const List<_DebtRecommendation> recommendations = [
+  static const List<_DebtRecommendation> _recommendations = [
     _DebtRecommendation(
       title: 'Refactor complex functions',
       description:
@@ -156,7 +156,7 @@ class TechnicalDebtAnalysisSection extends StatelessWidget {
         _sectionHeading('Debt Categories', 'Explore potential problem areas'),
         const SizedBox(height: 12),
 
-        ...categories.map(
+        ..._categories.map(
           (category) => Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: _DebtCategoryCard(category: category),
@@ -168,7 +168,7 @@ class TechnicalDebtAnalysisSection extends StatelessWidget {
         _sectionHeading('Refactoring Opportunities', 'Suggested improvements'),
         const SizedBox(height: 12),
 
-        ...recommendations.map(
+        ..._recommendations.map(
           (recommendation) => Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: _DebtRecommendationCard(recommendation: recommendation),
@@ -192,9 +192,9 @@ class TechnicalDebtAnalysisSection extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(13),
       decoration: BoxDecoration(
-        color: AppColors.warning.withOpacity(0.07),
+        color: AppColors.warning.withValues(alpha: 0.07),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.warning.withOpacity(0.22)),
+        border: Border.all(color: AppColors.warning.withValues(alpha: 0.22)),
       ),
       child: const Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -313,7 +313,7 @@ class TechnicalDebtAnalysisSection extends StatelessWidget {
                 ),
               ),
               Text(
-                '${severities.fold<int>(0, (sum, item) => sum + item.count)} total',
+                '${_severities.fold<int>(0, (sum, item) => sum + item.count)} total',
                 style: const TextStyle(
                   color: AppColors.textMuted,
                   fontSize: 11,
@@ -322,7 +322,7 @@ class TechnicalDebtAnalysisSection extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 18),
-          ...severities.map(
+          ..._severities.map(
             (severity) => Padding(
               padding: const EdgeInsets.only(bottom: 15),
               child: _SeverityRow(severity: severity),
@@ -429,7 +429,7 @@ class _DebtCategoryCard extends StatelessWidget {
           height: 39,
           width: 39,
           decoration: BoxDecoration(
-            color: category.color.withOpacity(0.10),
+            color: category.color.withValues(alpha: 0.10),
             borderRadius: BorderRadius.circular(11),
           ),
           child: Icon(category.icon, color: category.color, size: 19),
@@ -560,7 +560,7 @@ class _DebtRecommendationCard extends StatelessWidget {
             height: 38,
             width: 38,
             decoration: BoxDecoration(
-              color: AppColors.primary.withOpacity(0.12),
+              color: AppColors.primary.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(11),
             ),
             child: Icon(
@@ -598,7 +598,7 @@ class _DebtRecommendationCard extends StatelessWidget {
                     vertical: 4,
                   ),
                   decoration: BoxDecoration(
-                    color: priorityColor.withOpacity(0.10),
+                    color: priorityColor.withValues(alpha: 0.10),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(

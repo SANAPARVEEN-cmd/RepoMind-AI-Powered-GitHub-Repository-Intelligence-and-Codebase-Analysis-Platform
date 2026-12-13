@@ -60,8 +60,9 @@ class GitHubFileEntry {
 
 class GitHubApiException implements Exception {
   final String message;
+  final int? statusCode;
 
-  const GitHubApiException(this.message);
+  const GitHubApiException(this.message, {this.statusCode});
 
   @override
   String toString() => message;
@@ -74,6 +75,9 @@ class GitHubService {
 
   // Fetch at most 20 source files per repository.
   static const int _maxSourceFiles = 20;
+
+  // Inspect a small number of nested Flutter/Dart package manifests.
+  static const int _maxNestedPubspecFiles = 5;
 
   // Avoid downloading unnecessarily large files.
   static const int _maxSourceFileSize = 100 * 1024;
@@ -153,7 +157,7 @@ class GitHubService {
     '.next',
     'coverage',
     'generated',
-    ' Pods',
+    'pods',
   };
 
   Future<GitHubRepositoryData> fetchRepository(String repositoryUrl) async {
@@ -289,9 +293,16 @@ class GitHubService {
         .map((file) => file.path)
         .toSet();
 
-    final pathsToFetch = _supportedConfigFiles
-        .where((name) => availablePaths.contains(name))
-        .toList();
+    final pathsToFetch = <String>{
+      ..._supportedConfigFiles.where(availablePaths.contains),
+      ...availablePaths
+          .where(
+            (path) =>
+                path.toLowerCase().endsWith('/pubspec.yaml') &&
+                path.toLowerCase() != 'pubspec.yaml',
+          )
+          .take(_maxNestedPubspecFiles),
+    }.toList();
 
     final results = await Future.wait(
       pathsToFetch.map(
@@ -423,6 +434,13 @@ class GitHubService {
       final cleanedContent = content.replaceAll(RegExp(r'\s'), '');
 
       return utf8.decode(base64.decode(cleanedContent), allowMalformed: true);
+    } on GitHubApiException catch (error) {
+      if (error.statusCode == 401 || error.statusCode == 403) {
+        rethrow;
+      }
+
+      // One unavailable file must not fail the whole repository.
+      return null;
     } catch (_) {
       // One unavailable file must not fail the whole repository.
       return null;
@@ -507,6 +525,7 @@ class GitHubService {
       throw const GitHubApiException(
         'Repository not found. Check the URL '
         'and make sure it is public.',
+        statusCode: 404,
       );
     }
 
@@ -514,16 +533,21 @@ class GitHubService {
       throw const GitHubApiException(
         'GitHub API rate limit reached or access denied. '
         'Please try again later.',
+        statusCode: 403,
       );
     }
 
     if (response.statusCode == 401) {
       throw const GitHubApiException(
         'GitHub could not authorize this request.',
+        statusCode: 401,
       );
     }
 
-    throw GitHubApiException('GitHub request failed (${response.statusCode}).');
+    throw GitHubApiException(
+      'GitHub request failed (${response.statusCode}).',
+      statusCode: response.statusCode,
+    );
   }
 
   void dispose() {
