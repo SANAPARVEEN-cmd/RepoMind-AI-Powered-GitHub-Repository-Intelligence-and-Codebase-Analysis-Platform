@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/services/github_service.dart';
+import '../../../core/services/architecture_analysis_service.dart';
+import '../../../core/services/repository_api_service.dart';
 import '../../../core/services/technology_detetction_service.dart';
 import '../../../core/services/code_analysis_service.dart';
 
@@ -13,10 +15,17 @@ import '../../dashboard/presentation/architecture_analysis_section.dart';
 import '../../dashboard/presentation/readme_generator_section.dart';
 import '../../dashboard/presentation/documentation_screen.dart';
 
+enum _AnalysisSaveState { saving, saved, failed }
+
 class RepositoryOverviewScreen extends StatefulWidget {
   final String repositoryUrl;
+  final GitHubRepositoryData? repositoryData;
 
-  const RepositoryOverviewScreen({super.key, required this.repositoryUrl});
+  const RepositoryOverviewScreen({
+    super.key,
+    required this.repositoryUrl,
+    this.repositoryData,
+  });
 
   @override
   State<RepositoryOverviewScreen> createState() =>
@@ -28,8 +37,11 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
   late final TabController _tabController;
 
   final GitHubService _githubService = GitHubService();
+  final RepositoryApiService _repositoryApiService = RepositoryApiService();
 
   late Future<GitHubRepositoryData> _repositoryFuture;
+  _AnalysisSaveState _analysisSaveState = _AnalysisSaveState.saving;
+  String? _analysisSaveMessage;
 
   String get repositoryName {
     final uri = Uri.tryParse(widget.repositoryUrl);
@@ -48,14 +60,147 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
 
     _tabController = TabController(length: 3, vsync: this);
 
-    _repositoryFuture = _githubService.fetchRepository(widget.repositoryUrl);
+    _repositoryFuture = widget.repositoryData == null
+        ? _githubService.fetchRepository(widget.repositoryUrl)
+        : Future.value(widget.repositoryData);
+    _saveAnalysisAfterLoad(_repositoryFuture);
   }
 
   @override
   void dispose() {
     _tabController.dispose();
     _githubService.dispose();
+    _repositoryApiService.dispose();
     super.dispose();
+  }
+
+  Future<void> _saveAnalysisAfterLoad(
+    Future<GitHubRepositoryData> repositoryFuture,
+  ) async {
+    late final GitHubRepositoryData repository;
+    try {
+      repository = await repositoryFuture;
+    } on Exception {
+      return;
+    }
+
+    final codeAnalysis = CodeAnalysisService().analyze(repository.sourceFiles);
+    final technologies = TechnologyDetectionService().detect(
+      repository.files,
+      configurationFiles: repository.configurationFiles,
+    );
+    final languages = TechnologyDetectionService().languageDistribution(
+      repository.files,
+    );
+    final issues = codeAnalysis.issues
+        .map(
+          (issue) => {
+            'title': issue.title,
+            'description': issue.description,
+            'file_path': issue.filePath,
+            'line_number': issue.lineNumber,
+            'severity': issue.severity,
+          },
+        )
+        .toList(growable: false);
+
+    final payload = <String, dynamic>{
+      'repository_url': repository.htmlUrl,
+      'repository_name': repository.name,
+      'repository_full_name': repository.fullName,
+      'description': repository.description,
+      'stars': repository.stars,
+      'forks': repository.forks,
+      'detected_technologies': technologies
+          .map(
+            (technology) => {
+              'name': technology.name,
+              'category': technology.category,
+              'evidence': technology.evidence,
+              'matched_files': technology.matchedFiles,
+            },
+          )
+          .toList(growable: false),
+      'language_distribution': languages
+          .map(
+            (language) => {
+              'language': language.language,
+              'file_count': language.fileCount,
+              'percentage': language.percentage,
+            },
+          )
+          .toList(growable: false),
+      'code_health_score': codeAnalysis.codeHealthScore,
+      'code_metrics': {
+        'analyzed_files': codeAnalysis.analyzedFiles,
+        'total_lines': codeAnalysis.totalLines,
+        'code_lines': codeAnalysis.codeLines,
+        'blank_lines': codeAnalysis.blankLines,
+        'comment_lines': codeAnalysis.commentLines,
+        'todo_count': codeAnalysis.todoCount,
+        'fixme_count': codeAnalysis.fixmeCount,
+        'large_files_count': codeAnalysis.largeFilesCount,
+        'possible_secrets_count': codeAnalysis.possibleSecretsCount,
+        'file_analyses': codeAnalysis.fileAnalyses
+            .map(
+              (file) => {
+                'file_path': file.filePath,
+                'total_lines': file.totalLines,
+                'code_lines': file.codeLines,
+                'blank_lines': file.blankLines,
+                'comment_lines': file.commentLines,
+                'complexity_indicators': file.complexityIndicators,
+              },
+            )
+            .toList(growable: false),
+      },
+      'analysis_findings': issues,
+      'technical_debt_findings': issues,
+      'architecture_insights': ArchitectureAnalysisService()
+          .analyze(repository)
+          .map(
+            (insight) => {
+              'title': insight.title,
+              'status': insight.status,
+              'description': insight.description,
+              'evidence': insight.evidence,
+            },
+          )
+          .toList(growable: false),
+    };
+
+    try {
+      final saved = await _repositoryApiService.saveAnalysis(payload);
+      if (!mounted) return;
+      setState(() {
+        _analysisSaveState = _AnalysisSaveState.saved;
+        _analysisSaveMessage = 'Analysis saved to backend (ID ${saved.id}).';
+      });
+    } on RepositoryApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _analysisSaveState = _AnalysisSaveState.failed;
+        _analysisSaveMessage = 'Analysis could not be saved: ${error.message}';
+      });
+    } on Exception catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _analysisSaveState = _AnalysisSaveState.failed;
+        _analysisSaveMessage = 'Analysis could not be saved: $error';
+      });
+    }
+  }
+
+  void _retryRepositoryLoad() {
+    final repositoryFuture = _githubService.fetchRepository(
+      widget.repositoryUrl,
+    );
+    setState(() {
+      _repositoryFuture = repositoryFuture;
+      _analysisSaveState = _AnalysisSaveState.saving;
+      _analysisSaveMessage = null;
+    });
+    _saveAnalysisAfterLoad(repositoryFuture);
   }
 
   Widget _buildRepositoryError(String message) {
@@ -91,11 +236,7 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
             const SizedBox(height: 20),
             ElevatedButton.icon(
               onPressed: () {
-                setState(() {
-                  _repositoryFuture = _githubService.fetchRepository(
-                    widget.repositoryUrl,
-                  );
-                });
+                _retryRepositoryLoad();
               },
               icon: const Icon(Icons.refresh),
               label: const Text('Try Again'),
@@ -243,24 +384,65 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
               data.sourceFiles,
             );
 
-            return TabBarView(
-              controller: _tabController,
+            return Column(
               children: [
-                _buildResponsivePage(_buildOverviewTab(data, codeAnalysis)),
-                _buildResponsivePage(
-                  RepositoryStructureTab(
-                    repositoryName: data.fullName,
-                    files: data.files,
-                    treeTruncated: data.treeTruncated,
+                _buildAnalysisSaveStatus(),
+                Expanded(
+                  child: TabBarView(
+                    controller: _tabController,
+                    children: [
+                      _buildResponsivePage(
+                        _buildOverviewTab(data, codeAnalysis),
+                      ),
+                      _buildResponsivePage(
+                        RepositoryStructureTab(
+                          repositoryName: data.fullName,
+                          files: data.files,
+                          treeTruncated: data.treeTruncated,
+                        ),
+                      ),
+                      _buildResponsivePage(
+                        _InsightsTab(data: data, analysis: codeAnalysis),
+                      ),
+                    ],
                   ),
-                ),
-                _buildResponsivePage(
-                  _InsightsTab(data: data, analysis: codeAnalysis),
                 ),
               ],
             );
           },
         ),
+      ),
+    );
+  }
+
+  Widget _buildAnalysisSaveStatus() {
+    final message =
+        _analysisSaveMessage ??
+        (_analysisSaveState == _AnalysisSaveState.saving
+            ? 'Saving analysis to backend...'
+            : null);
+    if (message == null) return const SizedBox.shrink();
+
+    final isSaved = _analysisSaveState == _AnalysisSaveState.saved;
+    final color = isSaved ? AppColors.success : AppColors.warning;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      color: color.withValues(alpha: 0.12),
+      child: Row(
+        children: [
+          Icon(
+            isSaved
+                ? Icons.check_circle_outline_rounded
+                : Icons.info_outline_rounded,
+            color: color,
+            size: 18,
+          ),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Text(message, style: TextStyle(color: color, fontSize: 12)),
+          ),
+        ],
       ),
     );
   }

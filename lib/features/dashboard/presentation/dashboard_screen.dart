@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/services/auth_service.dart';
 import '../presentation/login_screen.dart';
+import '../presentation/repository_history_screen.dart';
 import '../widgets/dashboard_header.dart';
 import '../widgets/repository_input_card.dart';
 import '../widgets/stat_card.dart';
@@ -20,6 +21,7 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   int _selectedIndex = 0;
+  int _historyRefreshToken = 0;
   bool _isLoggingOut = false;
 
   final AuthService _authService = AuthService();
@@ -100,11 +102,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           index: _selectedIndex,
           children: [
             _buildHome(),
-            _buildPlaceholder(
-              Icons.history_rounded,
-              'Analysis History',
-              'Your analyzed repositories will appear here.',
-            ),
+            RepositoryHistoryScreen(refreshToken: _historyRefreshToken),
             _buildProfile(),
           ],
         ),
@@ -114,6 +112,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         onDestinationSelected: (index) {
           setState(() {
             _selectedIndex = index;
+            if (index == 1) _historyRefreshToken++;
           });
         },
         destinations: const [

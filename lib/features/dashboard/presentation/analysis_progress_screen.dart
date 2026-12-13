@@ -178,8 +178,10 @@ class _AnalysisProgressScreenState extends State<AnalysisProgressScreen> {
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(
-        builder: (context) =>
-            RepositoryOverviewScreen(repositoryUrl: widget.repositoryUrl),
+        builder: (context) => RepositoryOverviewScreen(
+          repositoryUrl: widget.repositoryUrl,
+          repositoryData: _repositoryData,
+        ),
       ),
     );
   }
