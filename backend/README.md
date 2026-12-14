@@ -1,6 +1,6 @@
 # RepoMind API
 
-Local Django REST API for persisting repository analysis summaries. Repository source files, configuration contents, GitHub tokens, and passwords are not accepted by the API.
+Local Django REST API for persisting repository analysis summaries. Bounded source excerpts may be sent transiently as part of AI analysis, but source and configuration contents, GitHub tokens, and passwords are never saved in analysis history.
 
 ## Run locally
 
@@ -18,6 +18,64 @@ For Flutter Web, the app connects to `http://localhost:8000/api/`. Django allows
 
 The default Django key and permissive CORS configuration are for local development only. Set `DJANGO_SECRET_KEY` and `DJANGO_DEBUG=0` before any non-development deployment; configure production hosts and CORS explicitly.
 
+## Gemini AI features
+
+The AI endpoints use Google's official `google-genai` Python SDK. The API key
+is read only by Django from `GEMINI_API_KEY`; Flutter never receives it.
+Settings load the root `.env` at Django startup (process environment variables
+take precedence). In PowerShell, from the repository root:
+
+```powershell
+Copy-Item .env.example .env
+# Replace the placeholder in .env with your key using a text editor.
+python -m pip install -r backend\requirements.txt
+$env:GEMINI_API_KEY = "your_real_Gemini_API_key"
+$env:GEMINI_MODEL = "gemini-3.8-flash"
+python backend\manage.py runserver 0.0.0.0:8000
+```
+
+You can use either the root `.env` file or the environment variable. Do not
+commit `.env` files; they are ignored by Git.
+
+`GEMINI_MODEL` is configurable. The default `gemini-3.8-flash` is listed as a
+stable Gemini API model in [Google's model documentation](https://ai.google.dev/gemini-api/docs/models).
+When Flutter submits a repository analysis, the existing code-insights AI
+service runs once with deterministic findings and selected source excerpts.
+The same service backs the `/api/ai/code-insights/` endpoint. The generated
+explanation, source findings, recommendations, status, and file-path metadata
+are saved to that analysis record; source excerpts are not stored. Other AI
+actions remain on demand. Requests send selected snippets, not complete
+repositories, and repository content is treated as untrusted input.
+
+The backend accepts at most 12 candidate source excerpts (3,000 characters
+each), selects up to 6 files, limits each selected excerpt to 1,500 characters
+and all selected excerpts to 9,000 characters, and enforces a 50 KB serialized
+request limit. It excludes generated, dependency, build, binary, environment,
+lock, and credential files and redacts credential-like values before sending
+prompts to Gemini. AI status is returned as `pending`, `completed`, or
+`unavailable`; a failed AI call does not discard deterministic analysis.
+Retry a failed AI stage using the original in-memory context:
+
+```text
+POST /api/analyses/{id}/ai-insights/retry/
+```
+
+AI endpoints return `503` when the key is missing or Gemini is unavailable,
+`502` for malformed structured output, and `400` for invalid request context:
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `POST` | `/api/ai/summary/` | Repository summary |
+| `POST` | `/api/ai/code-insights/` | Existing finding explanations plus source-code insights |
+| `POST` | `/api/ai/recommendations/` | Evidence-based improvement recommendations |
+| `POST` | `/api/ai/architecture/` | Evidence-labelled architecture explanation |
+| `POST` | `/api/ai/readme/` | Repository-specific README draft |
+
+These local endpoints do not implement user authentication or per-user
+analysis ownership. Do not expose the development backend publicly until
+authentication, authorization, production CORS/hosts, and ownership checks
+are configured.
+
 ## Endpoints
 
 All responses use JSON except `DELETE`, which returns an empty `204`.
@@ -25,9 +83,10 @@ All responses use JSON except `DELETE`, which returns an empty `204`.
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/api/health/` | Health and API version |
-| `POST` | `/api/analyses/` | Validate and save an analysis (`201`) |
+| `POST` | `/api/analyses/` | Validate and save deterministic analysis and optionally run AI (`201`) |
 | `GET` | `/api/analyses/` | List saved analyses, newest first |
 | `GET` | `/api/analyses/{id}/` | Retrieve one complete analysis (`404` if missing) |
+| `POST` | `/api/analyses/{id}/ai-insights/retry/` | Retry AI insights without resubmitting deterministic analysis |
 | `DELETE` | `/api/analyses/{id}/` | Delete one analysis (`204`, or `404` if missing) |
 
 Invalid submissions return `400` with field-specific errors. Unrecognized fields are rejected, including source-code, token, or password fields.

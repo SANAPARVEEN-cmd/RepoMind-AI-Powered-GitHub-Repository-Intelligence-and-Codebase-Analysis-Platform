@@ -20,6 +20,17 @@ class RepositoryAnalysis(models.Model):
     analysis_findings = models.JSONField(default=list)
     technical_debt_findings = models.JSONField(default=list)
     architecture_insights = models.JSONField(default=list)
+    ai_insights = models.JSONField(default=dict)
+    ai_insights_status = models.CharField(
+        max_length=16,
+        choices=[
+            ("pending", "Pending"),
+            ("completed", "Completed"),
+            ("unavailable", "Unavailable"),
+        ],
+        default="unavailable",
+    )
+    ai_insights_error = models.CharField(max_length=500, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

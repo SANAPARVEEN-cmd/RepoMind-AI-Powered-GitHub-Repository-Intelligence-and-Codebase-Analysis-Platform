@@ -2,11 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/constants/app_colors.dart';
+import 'readme_generator_section.dart';
 
 class DocumentationScreen extends StatefulWidget {
   final String repositoryName;
+  final Map<String, dynamic> aiContext;
 
-  const DocumentationScreen({super.key, required this.repositoryName});
+  const DocumentationScreen({
+    super.key,
+    required this.repositoryName,
+    required this.aiContext,
+  });
 
   @override
   State<DocumentationScreen> createState() => _DocumentationScreenState();
@@ -14,6 +20,7 @@ class DocumentationScreen extends StatefulWidget {
 
 class _DocumentationScreenState extends State<DocumentationScreen> {
   int _selectedIndex = 0;
+  String _readmeContent = '';
 
   final List<_DocumentationItem> _items = [
     _DocumentationItem(
@@ -355,21 +362,25 @@ class _DocumentationScreenState extends State<DocumentationScreen> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
             decoration: BoxDecoration(
-              color: AppColors.success.withValues(alpha: 0.1),
+              color: AppColors.primary.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(8),
             ),
-            child: const Row(
+            child: Row(
               children: [
                 Icon(
-                  Icons.check_circle_outline,
-                  color: AppColors.success,
+                  _selectedIndex == 0 && _readmeContent.isNotEmpty
+                      ? Icons.auto_awesome_outlined
+                      : Icons.info_outline,
+                  color: AppColors.primaryLight,
                   size: 14,
                 ),
                 SizedBox(width: 5),
                 Text(
-                  'Generated',
+                  _selectedIndex == 0
+                      ? (_readmeContent.isEmpty ? 'Not generated' : 'AI draft')
+                      : 'Unavailable',
                   style: TextStyle(
-                    color: AppColors.success,
+                    color: AppColors.primaryLight,
                     fontSize: 10,
                     fontWeight: FontWeight.w600,
                   ),
@@ -418,89 +429,11 @@ class _DocumentationScreenState extends State<DocumentationScreen> {
   // README VIEWER
 
   Widget _buildReadme() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _buildInfoBanner(
-          'Project documentation',
-          'A guide to understanding, installing and using this repository.',
-        ),
-        const SizedBox(height: 22),
-        _markdownHeading('# ${widget.repositoryName}'),
-        const SizedBox(height: 10),
-        const Text(
-          'An AI-powered platform for analyzing GitHub repositories, '
-          'understanding code quality and generating useful insights.',
-          style: TextStyle(
-            color: AppColors.textSecondary,
-            fontSize: 13,
-            height: 1.8,
-          ),
-        ),
-        const SizedBox(height: 25),
-        _markdownHeading('## Features'),
-        const SizedBox(height: 12),
-        _bullet('Repository structure exploration'),
-        _bullet('Code health analysis'),
-        _bullet('Technical debt detection'),
-        _bullet('Architecture analysis'),
-        _bullet('AI-powered repository insights'),
-        _bullet('Automated documentation generation'),
-        const SizedBox(height: 25),
-        _markdownHeading('## Technologies Used'),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            _technologyChip('Flutter'),
-            _technologyChip('Dart'),
-            _technologyChip('Python'),
-            _technologyChip('Django REST Framework'),
-          ],
-        ),
-        const SizedBox(height: 25),
-        _markdownHeading('## Getting Started'),
-        const SizedBox(height: 12),
-        const Text(
-          'Follow these steps to set up the project locally.',
-          style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
-        ),
-        const SizedBox(height: 12),
-        _codeBlock('flutter pub get'),
-        const SizedBox(height: 10),
-        _codeBlock('flutter run'),
-        const SizedBox(height: 25),
-        _markdownHeading('## Project Structure'),
-        const SizedBox(height: 12),
-        _codeBlock(
-          'lib/\n'
-          ' ├── core/\n'
-          ' ├── features/\n'
-          ' │    ├── dashboard/\n'
-          ' │    ├── analysis/\n'
-          ' │    └── documentation/\n'
-          ' └── main.dart',
-        ),
-        const SizedBox(height: 25),
-        _markdownHeading('## License'),
-        const SizedBox(height: 10),
-        const Text(
-          'This project is currently using sample documentation. '
-          'The final license information will be taken from the actual repository.',
-          style: TextStyle(
-            color: AppColors.textSecondary,
-            fontSize: 12,
-            height: 1.7,
-          ),
-        ),
-        const SizedBox(height: 20),
-        _buildInfoBanner(
-          'Prototype documentation',
-          'This content is illustrative and will be replaced with '
-              'documentation generated from the actual repository.',
-        ),
-      ],
+    return ReadmeGeneratorSection(
+      contextData: widget.aiContext,
+      onReadmeChanged: (content) {
+        setState(() => _readmeContent = content);
+      },
     );
   }
 
@@ -554,124 +487,6 @@ class _DocumentationScreenState extends State<DocumentationScreen> {
     );
   }
 
-  // REUSABLE UI COMPONENTS
-
-  Widget _markdownHeading(String text) {
-    return Text(
-      text,
-      style: const TextStyle(
-        color: AppColors.textPrimary,
-        fontSize: 19,
-        fontWeight: FontWeight.w700,
-      ),
-    );
-  }
-
-  Widget _bullet(String text) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(
-            Icons.check_circle_outline,
-            color: AppColors.success,
-            size: 16,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              text,
-              style: const TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 12,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _technologyChip(String text) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Text(
-        text,
-        style: const TextStyle(color: AppColors.textSecondary, fontSize: 11),
-      ),
-    );
-  }
-
-  Widget _codeBlock(String code) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceInput,
-        borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: SelectableText(
-        code,
-        style: const TextStyle(
-          color: AppColors.cyan,
-          fontSize: 12,
-          height: 1.7,
-          fontFamily: 'monospace',
-        ),
-      ),
-    );
-  }
-
-  Widget _buildInfoBanner(String title, String description) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.info.withValues(alpha: 0.07),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.info.withValues(alpha: 0.2)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(Icons.info_outline, color: AppColors.info, size: 18),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    color: AppColors.textPrimary,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  description,
-                  style: const TextStyle(
-                    color: AppColors.textSecondary,
-                    fontSize: 11,
-                    height: 1.5,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   // COPY README
 
   Future<void> _copyCurrentDocumentation() async {
@@ -684,28 +499,14 @@ class _DocumentationScreenState extends State<DocumentationScreen> {
       return;
     }
 
-    final content =
-        '''
-# ${widget.repositoryName}
+    if (_readmeContent.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Generate the README before copying it.')),
+      );
+      return;
+    }
 
-An AI-powered platform for analyzing GitHub repositories.
-
-## Features
-- Repository structure exploration
-- Code health analysis
-- Technical debt detection
-- Architecture analysis
-- AI-powered repository insights
-
-## Technologies
-Flutter, Dart, Python, Django REST Framework
-
-## Getting Started
-flutter pub get
-flutter run
-''';
-
-    await Clipboard.setData(ClipboardData(text: content));
+    await Clipboard.setData(ClipboardData(text: _readmeContent));
 
     if (!mounted) return;
 

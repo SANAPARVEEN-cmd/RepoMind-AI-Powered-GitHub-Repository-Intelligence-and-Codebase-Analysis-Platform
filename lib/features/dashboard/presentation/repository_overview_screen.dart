@@ -7,12 +7,14 @@ import '../../../core/services/architecture_analysis_service.dart';
 import '../../../core/services/repository_api_service.dart';
 import '../../../core/services/technology_detetction_service.dart';
 import '../../../core/services/code_analysis_service.dart';
+import '../../../core/services/ai_repository_context.dart';
 
 import '../../dashboard/presentation/repository_structure_tab.dart';
 import '../../dashboard/presentation/code_health_analysis_section.dart';
 import '../../dashboard/presentation/technical_debt_analysis_section.dart';
 import '../../dashboard/presentation/architecture_analysis_section.dart';
 import '../../dashboard/presentation/readme_generator_section.dart';
+import '../../dashboard/presentation/ai_repository_insights_section.dart';
 import '../../dashboard/presentation/documentation_screen.dart';
 
 enum _AnalysisSaveState { saving, saved, failed }
@@ -42,17 +44,7 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
   late Future<GitHubRepositoryData> _repositoryFuture;
   _AnalysisSaveState _analysisSaveState = _AnalysisSaveState.saving;
   String? _analysisSaveMessage;
-
-  String get repositoryName {
-    final uri = Uri.tryParse(widget.repositoryUrl);
-    final segments = uri?.pathSegments ?? [];
-
-    if (segments.length >= 2) {
-      return '${segments[0]}/${segments[1]}';
-    }
-
-    return 'GitHub Repository';
-  }
+  RepositoryAnalysisRecord? _savedAnalysis;
 
   @override
   void initState() {
@@ -84,6 +76,13 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
       return;
     }
 
+    if (mounted) {
+      setState(() {
+        _analysisSaveMessage =
+            'Running deterministic code, technology and architecture analysis...';
+      });
+      await Future<void>.delayed(Duration.zero);
+    }
     final codeAnalysis = CodeAnalysisService().analyze(repository.sourceFiles);
     final technologies = TechnologyDetectionService().detect(
       repository.files,
@@ -167,24 +166,40 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
             },
           )
           .toList(growable: false),
+      'ai_context': AiRepositoryContext.fromRepository(
+        repository: repository,
+        analysis: codeAnalysis,
+      ),
     };
+
+    if (mounted) {
+      setState(() {
+        _analysisSaveMessage =
+            'Deterministic analysis complete; generating AI insights and saving history...';
+      });
+    }
 
     try {
       final saved = await _repositoryApiService.saveAnalysis(payload);
       if (!mounted) return;
       setState(() {
+        _savedAnalysis = saved;
         _analysisSaveState = _AnalysisSaveState.saved;
-        _analysisSaveMessage = 'Analysis saved to backend (ID ${saved.id}).';
+        _analysisSaveMessage = saved.aiInsightsStatus == 'completed'
+            ? 'Analysis and AI insights saved (ID ${saved.id}).'
+            : 'Deterministic analysis saved (ID ${saved.id}); AI insights are unavailable.';
       });
     } on RepositoryApiException catch (error) {
       if (!mounted) return;
       setState(() {
+        _savedAnalysis = null;
         _analysisSaveState = _AnalysisSaveState.failed;
         _analysisSaveMessage = 'Analysis could not be saved: ${error.message}';
       });
     } on Exception catch (error) {
       if (!mounted) return;
       setState(() {
+        _savedAnalysis = null;
         _analysisSaveState = _AnalysisSaveState.failed;
         _analysisSaveMessage = 'Analysis could not be saved: $error';
       });
@@ -199,6 +214,7 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
       _repositoryFuture = repositoryFuture;
       _analysisSaveState = _AnalysisSaveState.saving;
       _analysisSaveMessage = null;
+      _savedAnalysis = null;
     });
     _saveAnalysisAfterLoad(repositoryFuture);
   }
@@ -402,7 +418,15 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
                         ),
                       ),
                       _buildResponsivePage(
-                        _InsightsTab(data: data, analysis: codeAnalysis),
+                        _InsightsTab(
+                          data: data,
+                          analysis: codeAnalysis,
+                          analysisRecord: _savedAnalysis,
+                          isSaving: _analysisSaveState == _AnalysisSaveState.saving,
+                          saveError: _analysisSaveState == _AnalysisSaveState.failed
+                              ? _analysisSaveMessage
+                              : null,
+                        ),
                       ),
                     ],
                   ),
@@ -462,7 +486,7 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
 
         const SizedBox(height: 16),
 
-        _buildDocumentationButton(),
+        _buildDocumentationButton(data, codeAnalysis),
 
         const SizedBox(height: 24),
 
@@ -982,15 +1006,24 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
   // DOCUMENTATION BUTTON
   // --------------------------------------------------
 
-  Widget _buildDocumentationButton() {
+  Widget _buildDocumentationButton(
+    GitHubRepositoryData repository,
+    CodeAnalysisResult analysis,
+  ) {
+    final aiContext = AiRepositoryContext.fromRepository(
+      repository: repository,
+      analysis: analysis,
+    );
     return InkWell(
       borderRadius: BorderRadius.circular(14),
       onTap: () {
         Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (context) =>
-                DocumentationScreen(repositoryName: repositoryName),
+            builder: (context) => DocumentationScreen(
+              repositoryName: repository.fullName,
+              aiContext: aiContext,
+            ),
           ),
         );
       },
@@ -1433,11 +1466,24 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
 class _InsightsTab extends StatelessWidget {
   final GitHubRepositoryData data;
   final CodeAnalysisResult analysis;
+  final RepositoryAnalysisRecord? analysisRecord;
+  final bool isSaving;
+  final String? saveError;
 
-  const _InsightsTab({required this.data, required this.analysis});
+  const _InsightsTab({
+    required this.data,
+    required this.analysis,
+    required this.analysisRecord,
+    required this.isSaving,
+    required this.saveError,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final aiContext = AiRepositoryContext.fromRepository(
+      repository: data,
+      analysis: analysis,
+    );
     return ListView(
       padding: const EdgeInsets.all(18),
       children: [
@@ -1506,10 +1552,18 @@ class _InsightsTab extends StatelessWidget {
         CodeHealthAnalysisSection(analysis: analysis),
         TechnicalDebtAnalysisSection(analysis: analysis),
         ArchitectureAnalysisSection(repository: data),
+        AiRepositoryInsightsSection(
+          contextData: aiContext,
+          analysisId: analysisRecord?.id,
+          initialAIInsights: analysisRecord?.aiInsights,
+          initialAIStatus: analysisRecord?.aiInsightsStatus ??
+              (isSaving ? 'pending' : 'unavailable'),
+          initialAIError: analysisRecord?.aiInsightsError ?? saveError,
+        ),
 
         const SizedBox(height: 28),
 
-        const ReadmeGeneratorSection(),
+        ReadmeGeneratorSection(contextData: aiContext),
       ],
     );
   }

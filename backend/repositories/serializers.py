@@ -79,6 +79,11 @@ class RepositoryAnalysisSerializer(
     StrictSerializerMixin,
     serializers.ModelSerializer,
 ):
+    ai_context = serializers.JSONField(
+        write_only=True,
+        required=False,
+        allow_null=True,
+    )
     detected_technologies = TechnologySerializer(many=True)
     language_distribution = LanguageDistributionSerializer(many=True)
     code_metrics = CodeMetricsSerializer()
@@ -103,9 +108,19 @@ class RepositoryAnalysisSerializer(
             "analysis_findings",
             "technical_debt_findings",
             "architecture_insights",
+            "ai_insights",
+            "ai_insights_status",
+            "ai_insights_error",
+            "ai_context",
             "created_at",
         ]
-        read_only_fields = ["id", "created_at"]
+        read_only_fields = [
+            "id",
+            "ai_insights",
+            "ai_insights_status",
+            "ai_insights_error",
+            "created_at",
+        ]
 
     def validate_repository_url(self, value):
         if value.lower().endswith(".git"):

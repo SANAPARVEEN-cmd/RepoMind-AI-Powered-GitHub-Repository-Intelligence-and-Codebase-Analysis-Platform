@@ -37,6 +37,12 @@ migrate_working_dir/
 /backend/**/__pycache__/
 /backend/db.sqlite3
 
+# Local environment files; keep the example template versioned.
+.env
+.env.*
+!.env.example
+backend/.env
+
 # Symbolication related
 app.*.symbols
 

@@ -29,6 +29,9 @@ class RepositoryAnalysisRecord {
   final List<Map<String, dynamic>> analysisFindings;
   final List<Map<String, dynamic>> technicalDebtFindings;
   final List<Map<String, dynamic>> architectureInsights;
+  final Map<String, dynamic> aiInsights;
+  final String aiInsightsStatus;
+  final String aiInsightsError;
   final DateTime createdAt;
 
   const RepositoryAnalysisRecord({
@@ -46,6 +49,9 @@ class RepositoryAnalysisRecord {
     required this.analysisFindings,
     required this.technicalDebtFindings,
     required this.architectureInsights,
+    required this.aiInsights,
+    required this.aiInsightsStatus,
+    required this.aiInsightsError,
     required this.createdAt,
   });
 
@@ -78,6 +84,13 @@ class RepositoryAnalysisRecord {
       analysisFindings: _objectList(json, 'analysis_findings'),
       technicalDebtFindings: _objectList(json, 'technical_debt_findings'),
       architectureInsights: _objectList(json, 'architecture_insights'),
+      aiInsights: _optionalObject(json, 'ai_insights'),
+      aiInsightsStatus: json['ai_insights_status'] is String
+          ? json['ai_insights_status'] as String
+          : 'unavailable',
+      aiInsightsError: json['ai_insights_error'] is String
+          ? json['ai_insights_error'] as String
+          : '',
       createdAt: DateTime.parse(createdAtValue),
     );
   }
@@ -92,6 +105,18 @@ class RepositoryAnalysisRecord {
 
   static Map<String, dynamic> _object(Map<String, dynamic> json, String key) {
     final value = json[key];
+    if (value is! Map) {
+      throw FormatException('Analysis response has an invalid "$key" field.');
+    }
+    return Map<String, dynamic>.from(value);
+  }
+
+  static Map<String, dynamic> _optionalObject(
+    Map<String, dynamic> json,
+    String key,
+  ) {
+    final value = json[key];
+    if (value == null) return const {};
     if (value is! Map) {
       throw FormatException('Analysis response has an invalid "$key" field.');
     }
@@ -113,16 +138,16 @@ class RepositoryAnalysisRecord {
 }
 
 class RepositoryApiService {
-  static const Duration _requestTimeout = Duration(seconds: 8);
+  static const Duration _requestTimeout = Duration(seconds: 60);
 
   final http.Client _client;
   final Uri _baseUri;
 
   RepositoryApiService({http.Client? client, Uri? baseUri})
     : _client = client ?? http.Client(),
-      _baseUri = baseUri ?? _developmentBaseUri;
+      _baseUri = baseUri ?? developmentBaseUri;
 
-  static Uri get _developmentBaseUri {
+  static Uri get developmentBaseUri {
     final host = !kIsWeb && defaultTargetPlatform == TargetPlatform.android
         ? '10.0.2.2'
         : 'localhost';
