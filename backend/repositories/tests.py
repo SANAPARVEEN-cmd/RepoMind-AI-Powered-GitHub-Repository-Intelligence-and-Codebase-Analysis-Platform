@@ -685,3 +685,86 @@ class AIAnalysisApiTests(APITestCase):
             response.data["source_files_analyzed"],
             ["lib/main.dart"],
         )
+
+    @override_settings(GEMINI_API_KEY="test-key")
+    @patch("repositories.services.ai_analysis_service.genai.Client")
+    def test_unsupported_source_findings_are_discarded_without_losing_insights(
+        self,
+        client_factory,
+    ):
+        def finding(title, file_path, line_number, evidence):
+            return {
+                "title": title,
+                "description": "A source observation.",
+                "file_path": file_path,
+                "line_number": line_number,
+                "severity": "info",
+                "evidence_status": "observation",
+                "why_it_matters": "It helps explain the code.",
+                "recommended_improvement": "No change is required.",
+                "evidence": evidence,
+            }
+
+        client = client_factory.return_value
+        client.models.generate_content.return_value = Mock(
+            text=json.dumps(
+                {
+                    "repository_explanation": "A small Dart application.",
+                    "insights": [],
+                    "source_findings": [
+                        finding(
+                            "Verified finding",
+                            "lib/main.dart",
+                            12,
+                            "await loadData();",
+                        ),
+                        finding(
+                            "Wrong file",
+                            "lib/other.dart",
+                            12,
+                            "await loadData();",
+                        ),
+                        finding(
+                            "Outside excerpt",
+                            "lib/main.dart",
+                            13,
+                            "await loadData();",
+                        ),
+                        finding(
+                            "Wrong evidence",
+                            "lib/main.dart",
+                            12,
+                            "different code",
+                        ),
+                    ],
+                    "recommendations": [],
+                }
+            )
+        )
+        context = {
+            **AI_CONTEXT,
+            "analysis_findings": [],
+            "source_context": [
+                {
+                    "file_path": "lib/main.dart",
+                    "line_start": 12,
+                    "snippet": "await loadData();",
+                }
+            ],
+        }
+
+        response = self.client.post(
+            "/api/ai/code-insights/",
+            {"context": context},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            [item["title"] for item in response.data["source_findings"]],
+            ["Verified finding"],
+        )
+        self.assertEqual(
+            response.data["repository_explanation"],
+            "A small Dart application.",
+        )

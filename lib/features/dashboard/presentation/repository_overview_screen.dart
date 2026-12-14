@@ -3,11 +3,11 @@ import 'package:flutter/services.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/services/github_service.dart';
-import '../../../core/services/architecture_analysis_service.dart';
 import '../../../core/services/repository_api_service.dart';
 import '../../../core/services/technology_detetction_service.dart';
 import '../../../core/services/code_analysis_service.dart';
 import '../../../core/services/ai_repository_context.dart';
+import '../../../core/services/repository_analysis_workflow_service.dart';
 
 import '../../dashboard/presentation/repository_structure_tab.dart';
 import '../../dashboard/presentation/code_health_analysis_section.dart';
@@ -22,11 +22,15 @@ enum _AnalysisSaveState { saving, saved, failed }
 class RepositoryOverviewScreen extends StatefulWidget {
   final String repositoryUrl;
   final GitHubRepositoryData? repositoryData;
+  final RepositoryAnalysisRecord? analysisRecord;
+  final String? initialSaveError;
 
   const RepositoryOverviewScreen({
     super.key,
     required this.repositoryUrl,
     this.repositoryData,
+    this.analysisRecord,
+    this.initialSaveError,
   });
 
   @override
@@ -55,7 +59,18 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
     _repositoryFuture = widget.repositoryData == null
         ? _githubService.fetchRepository(widget.repositoryUrl)
         : Future.value(widget.repositoryData);
-    _saveAnalysisAfterLoad(_repositoryFuture);
+    _savedAnalysis = widget.analysisRecord;
+    if (widget.analysisRecord != null) {
+      _analysisSaveState = _AnalysisSaveState.saved;
+      _analysisSaveMessage = _savedAnalysisMessage(widget.analysisRecord!);
+    } else if (widget.initialSaveError != null) {
+      _analysisSaveState = _AnalysisSaveState.failed;
+      _analysisSaveMessage =
+          'Deterministic analysis is available, but history/AI could not be saved: '
+          '${widget.initialSaveError}';
+    } else {
+      _saveAnalysisAfterLoad(_repositoryFuture);
+    }
   }
 
   @override
@@ -78,133 +93,44 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
 
     if (mounted) {
       setState(() {
-        _analysisSaveMessage =
-            'Running deterministic code, technology and architecture analysis...';
+        _analysisSaveMessage = 'Running deterministic code, technology and architecture analysis...';
       });
       await Future<void>.delayed(Duration.zero);
     }
-    final codeAnalysis = CodeAnalysisService().analyze(repository.sourceFiles);
-    final technologies = TechnologyDetectionService().detect(
-      repository.files,
-      configurationFiles: repository.configurationFiles,
-    );
-    final languages = TechnologyDetectionService().languageDistribution(
-      repository.files,
-    );
-    final issues = codeAnalysis.issues
-        .map(
-          (issue) => {
-            'title': issue.title,
-            'description': issue.description,
-            'file_path': issue.filePath,
-            'line_number': issue.lineNumber,
-            'severity': issue.severity,
+
+    final result =
+        await RepositoryAnalysisWorkflowService(
+          _repositoryApiService,
+        ).analyzeAndSave(
+          repository,
+          onDeterministicAnalysisComplete: (technologyCount) {
+            if (!mounted) return;
+            setState(() {
+              _analysisSaveMessage =
+                  'Deterministic analysis complete ($technologyCount technologies); generating AI insights...';
+            });
           },
-        )
-        .toList(growable: false);
+        );
+    if (!mounted) return;
 
-    final payload = <String, dynamic>{
-      'repository_url': repository.htmlUrl,
-      'repository_name': repository.name,
-      'repository_full_name': repository.fullName,
-      'description': repository.description,
-      'stars': repository.stars,
-      'forks': repository.forks,
-      'detected_technologies': technologies
-          .map(
-            (technology) => {
-              'name': technology.name,
-              'category': technology.category,
-              'evidence': technology.evidence,
-              'matched_files': technology.matchedFiles,
-            },
-          )
-          .toList(growable: false),
-      'language_distribution': languages
-          .map(
-            (language) => {
-              'language': language.language,
-              'file_count': language.fileCount,
-              'percentage': language.percentage,
-            },
-          )
-          .toList(growable: false),
-      'code_health_score': codeAnalysis.codeHealthScore,
-      'code_metrics': {
-        'analyzed_files': codeAnalysis.analyzedFiles,
-        'total_lines': codeAnalysis.totalLines,
-        'code_lines': codeAnalysis.codeLines,
-        'blank_lines': codeAnalysis.blankLines,
-        'comment_lines': codeAnalysis.commentLines,
-        'todo_count': codeAnalysis.todoCount,
-        'fixme_count': codeAnalysis.fixmeCount,
-        'large_files_count': codeAnalysis.largeFilesCount,
-        'possible_secrets_count': codeAnalysis.possibleSecretsCount,
-        'file_analyses': codeAnalysis.fileAnalyses
-            .map(
-              (file) => {
-                'file_path': file.filePath,
-                'total_lines': file.totalLines,
-                'code_lines': file.codeLines,
-                'blank_lines': file.blankLines,
-                'comment_lines': file.commentLines,
-                'complexity_indicators': file.complexityIndicators,
-              },
-            )
-            .toList(growable: false),
-      },
-      'analysis_findings': issues,
-      'technical_debt_findings': issues,
-      'architecture_insights': ArchitectureAnalysisService()
-          .analyze(repository)
-          .map(
-            (insight) => {
-              'title': insight.title,
-              'status': insight.status,
-              'description': insight.description,
-              'evidence': insight.evidence,
-            },
-          )
-          .toList(growable: false),
-      'ai_context': AiRepositoryContext.fromRepository(
-        repository: repository,
-        analysis: codeAnalysis,
-      ),
-    };
-
-    if (mounted) {
-      setState(() {
-        _analysisSaveMessage =
-            'Deterministic analysis complete; generating AI insights and saving history...';
-      });
-    }
-
-    try {
-      final saved = await _repositoryApiService.saveAnalysis(payload);
-      if (!mounted) return;
-      setState(() {
-        _savedAnalysis = saved;
+    setState(() {
+      _savedAnalysis = result.analysisRecord;
+      if (result.analysisRecord != null) {
         _analysisSaveState = _AnalysisSaveState.saved;
-        _analysisSaveMessage = saved.aiInsightsStatus == 'completed'
-            ? 'Analysis and AI insights saved (ID ${saved.id}).'
-            : 'Deterministic analysis saved (ID ${saved.id}); AI insights are unavailable.';
-      });
-    } on RepositoryApiException catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _savedAnalysis = null;
+        _analysisSaveMessage = _savedAnalysisMessage(result.analysisRecord!);
+      } else {
         _analysisSaveState = _AnalysisSaveState.failed;
-        _analysisSaveMessage = 'Analysis could not be saved: ${error.message}';
-      });
-    } on Exception catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _savedAnalysis = null;
-        _analysisSaveState = _AnalysisSaveState.failed;
-        _analysisSaveMessage = 'Analysis could not be saved: $error';
-      });
-    }
+        _analysisSaveMessage =
+            'Deterministic analysis is available, but history/AI could not be saved: '
+            '${result.saveError ?? 'Unknown backend error.'}';
+      }
+    });
   }
+
+  String _savedAnalysisMessage(RepositoryAnalysisRecord analysis) =>
+      analysis.aiInsightsStatus == 'completed'
+      ? 'Analysis and AI insights saved (ID ${analysis.id}).'
+      : 'Deterministic analysis saved (ID ${analysis.id}); AI insights are unavailable.';
 
   void _retryRepositoryLoad() {
     final repositoryFuture = _githubService.fetchRepository(
@@ -415,6 +341,10 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
                           repositoryName: data.fullName,
                           files: data.files,
                           treeTruncated: data.treeTruncated,
+                          sourceFiles: data.sourceFiles,
+                          configurationFiles: data.configurationFiles,
+                          onLoadSourceFile: (path) =>
+                              _githubService.fetchSourceFile(data, path),
                         ),
                       ),
                       _buildResponsivePage(
@@ -422,8 +352,10 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
                           data: data,
                           analysis: codeAnalysis,
                           analysisRecord: _savedAnalysis,
-                          isSaving: _analysisSaveState == _AnalysisSaveState.saving,
-                          saveError: _analysisSaveState == _AnalysisSaveState.failed
+                          isSaving:
+                              _analysisSaveState == _AnalysisSaveState.saving,
+                          saveError:
+                              _analysisSaveState == _AnalysisSaveState.failed
                               ? _analysisSaveMessage
                               : null,
                         ),
@@ -1556,7 +1488,8 @@ class _InsightsTab extends StatelessWidget {
           contextData: aiContext,
           analysisId: analysisRecord?.id,
           initialAIInsights: analysisRecord?.aiInsights,
-          initialAIStatus: analysisRecord?.aiInsightsStatus ??
+          initialAIStatus:
+              analysisRecord?.aiInsightsStatus ??
               (isSaving ? 'pending' : 'unavailable'),
           initialAIError: analysisRecord?.aiInsightsError ?? saveError,
         ),

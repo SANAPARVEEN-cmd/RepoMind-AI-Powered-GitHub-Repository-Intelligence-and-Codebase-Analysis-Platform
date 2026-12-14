@@ -292,8 +292,10 @@ _FEATURES = {
         "Separately inspect the supplied, line-numbered source excerpts and "
         "report only novel code observations or potential issues not already "
         "covered by a deterministic finding. Every source finding must cite "
-        "an exact file path, a line in the excerpt, and a short verbatim "
-        "evidence quote. Label direct facts as observation and uncertain "
+        "an exact file path, an absolute 1-based line number within that "
+        "excerpt's line_start range, and a short verbatim quote from that "
+        "exact line. Omit a finding if its line or quote cannot be verified. "
+        "Label direct facts as observation and uncertain "
         "risks as potential. Inspect for logical bugs, maintainability, "
         "error handling, security, complexity, and performance only where "
         "the excerpt provides evidence. Never invent behavior, "
@@ -451,14 +453,10 @@ class AIAnalysisService:
                 path = item["file_path"].replace("\\", "/")
                 source = sources.get(path)
                 if source is None:
-                    raise AIMalformedResponseError(
-                        "Gemini returned a finding for an uninspected file."
-                    )
+                    continue
                 last_line = source["line_start"] + source["snippet"].count("\n")
                 if not source["line_start"] <= item["line_number"] <= last_line:
-                    raise AIMalformedResponseError(
-                        "Gemini returned a line outside the inspected excerpt."
-                    )
+                    continue
                 evidence = " ".join(item["evidence"].split())
                 evidence_line_index = (
                     item["line_number"] - source["line_start"]
@@ -470,9 +468,7 @@ class AIAnalysisService:
                     else ""
                 )
                 if not evidence or evidence not in evidence_line:
-                    raise AIMalformedResponseError(
-                        "Gemini returned evidence not present on the cited line."
-                    )
+                    continue
                 if (
                     path.lower(),
                     item["line_number"],

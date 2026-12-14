@@ -158,6 +158,24 @@ class GitHubService {
     'pods',
   };
 
+  static bool isSourceFilePreviewable(GitHubFileEntry file) {
+    if (file.isFolder || file.size == null || file.size! > _maxSourceFileSize) {
+      return false;
+    }
+
+    final lowerPath = file.path.toLowerCase();
+    final fileName = lowerPath.split('/').last;
+    if (!_sourceExtensions.any(lowerPath.endsWith)) return false;
+    if (lowerPath.split('/').any(_excludedDirectories.contains)) return false;
+    if (fileName.endsWith('.min.js') ||
+        fileName.endsWith('.min.css') ||
+        fileName.endsWith('.g.dart') ||
+        fileName.endsWith('.freezed.dart')) {
+      return false;
+    }
+    return true;
+  }
+
   Future<GitHubRepositoryData> fetchRepository(String repositoryUrl) async {
     try {
       final repository = _parseRepositoryUrl(repositoryUrl);
@@ -336,42 +354,7 @@ class GitHubService {
     required String branch,
     required List<GitHubFileEntry> files,
   }) async {
-    final candidates = files.where((file) {
-      if (file.isFolder) return false;
-
-      // Skip unknown or oversized files.
-      if (file.size == null || file.size! > _maxSourceFileSize) {
-        return false;
-      }
-
-      final path = file.path;
-      final lowerPath = path.toLowerCase();
-      final fileName = path.split('/').last.toLowerCase();
-
-      // Only include supported source-code extensions.
-      final hasSupportedExtension = _sourceExtensions.any(
-        (extension) => lowerPath.endsWith(extension),
-      );
-
-      if (!hasSupportedExtension) return false;
-
-      // Skip generated, vendor and build directories.
-      final segments = lowerPath.split('/');
-
-      if (segments.any(_excludedDirectories.contains)) {
-        return false;
-      }
-
-      // Skip minified and generated source files.
-      if (fileName.endsWith('.min.js') ||
-          fileName.endsWith('.min.css') ||
-          fileName.endsWith('.g.dart') ||
-          fileName.endsWith('.freezed.dart')) {
-        return false;
-      }
-
-      return true;
-    }).toList();
+    final candidates = files.where(isSourceFilePreviewable).toList();
 
     // Keep requests bounded to avoid excessive API usage.
     final selectedFiles = candidates.take(_maxSourceFiles).toList();
@@ -398,6 +381,45 @@ class GitHubService {
     }
 
     return sourceFiles;
+  }
+
+  Future<String?> fetchSourceFile(
+    GitHubRepositoryData repository,
+    String path,
+  ) async {
+    if (repository.sourceFiles.containsKey(path)) {
+      return repository.sourceFiles[path];
+    }
+    if (repository.configurationFiles.containsKey(path)) {
+      return repository.configurationFiles[path];
+    }
+
+    GitHubFileEntry? file;
+    for (final entry in repository.files) {
+      if (entry.path == path) {
+        file = entry;
+        break;
+      }
+    }
+    if (file == null || !isSourceFilePreviewable(file)) {
+      throw const GitHubApiException(
+        'This file is not eligible for a source-code preview.',
+      );
+    }
+
+    final repositoryParts = repository.fullName.split('/');
+    if (repositoryParts.length != 2) {
+      throw const GitHubApiException(
+        'The repository owner or name is invalid.',
+      );
+    }
+
+    return _fetchSingleFile(
+      owner: repositoryParts[0],
+      repo: repositoryParts[1],
+      path: file.path,
+      branch: repository.defaultBranch,
+    );
   }
 
   // ------------------------------------------------------------

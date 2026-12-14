@@ -4,6 +4,8 @@ import '../../dashboard/presentation/repository_overview_screen.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/app_card.dart';
 import '../../../core/services/github_service.dart';
+import '../../../core/services/repository_api_service.dart';
+import '../../../core/services/repository_analysis_workflow_service.dart';
 import '../../../core/services/technology_detetction_service.dart';
 
 class AnalysisProgressScreen extends StatefulWidget {
@@ -17,13 +19,14 @@ class AnalysisProgressScreen extends StatefulWidget {
 
 class _AnalysisProgressScreenState extends State<AnalysisProgressScreen> {
   final GitHubService _githubService = GitHubService();
+  final RepositoryApiService _repositoryApiService = RepositoryApiService();
 
   final List<_StageStatus> _statuses = [
     _StageStatus.pending,
     _StageStatus.pending,
     _StageStatus.pending,
     _StageStatus.pending,
-    _StageStatus.unavailable,
+    _StageStatus.pending,
   ];
 
   final List<String> _subtitles = [
@@ -31,12 +34,14 @@ class _AnalysisProgressScreenState extends State<AnalysisProgressScreen> {
     'Waiting for GitHub API',
     'Waiting for repository files',
     'Waiting for technology detection',
-    'AI integration is not connected yet',
+    'Waiting for deterministic analysis',
   ];
 
   GitHubRepositoryData? _repositoryData;
 
   List<DetectedTechnology> _technologies = [];
+  RepositoryAnalysisRecord? _analysisRecord;
+  String? _analysisSaveError;
 
   bool _isAnalyzing = true;
   String? _errorMessage;
@@ -60,6 +65,7 @@ class _AnalysisProgressScreenState extends State<AnalysisProgressScreen> {
   @override
   void dispose() {
     _githubService.dispose();
+    _repositoryApiService.dispose();
     super.dispose();
   }
 
@@ -71,16 +77,18 @@ class _AnalysisProgressScreenState extends State<AnalysisProgressScreen> {
       _errorMessage = null;
       _repositoryData = null;
       _technologies = [];
+      _analysisRecord = null;
+      _analysisSaveError = null;
 
       for (var i = 0; i < _statuses.length; i++) {
-        _statuses[i] = i == 4 ? _StageStatus.unavailable : _StageStatus.pending;
+        _statuses[i] = _StageStatus.pending;
       }
 
       _subtitles[0] = 'Validating repository URL';
       _subtitles[1] = 'Waiting for GitHub API';
       _subtitles[2] = 'Waiting for repository files';
       _subtitles[3] = 'Waiting for technology detection';
-      _subtitles[4] = 'AI integration is not connected yet';
+      _subtitles[4] = 'Waiting for deterministic analysis';
     });
 
     var currentStage = 0;
@@ -129,7 +137,7 @@ class _AnalysisProgressScreenState extends State<AnalysisProgressScreen> {
             '${repository.files.length} repository entries retrieved';
       });
 
-      // STAGE 3: Process repository structure.
+      // STAGE 3: Run deterministic analysis and prepare the AI context.
       currentStage = 3;
 
       setState(() {
@@ -137,23 +145,42 @@ class _AnalysisProgressScreenState extends State<AnalysisProgressScreen> {
         _subtitles[3] = 'Analyzing source files and dependencies...';
       });
 
-      // STAGE 4: Detect technologies using real configuration data.
-      // STAGE 4: Detect technologies from repository files.
-      final detected = TechnologyDetectionService().detect(
-        repository.files,
-        configurationFiles: repository.configurationFiles,
-      );
+      final result =
+          await RepositoryAnalysisWorkflowService(_repositoryApiService)
+              .analyzeAndSave(
+                repository,
+                onDeterministicAnalysisComplete: (technologyCount) {
+                  if (!mounted) return;
+                  currentStage = 4;
+                  setState(() {
+                    _statuses[3] = _StageStatus.completed;
+                    _subtitles[3] =
+                        'Deterministic analysis complete; $technologyCount technologies detected';
+                    _statuses[4] = _StageStatus.running;
+                    _subtitles[4] = 'Sending selected source excerpts to Gemini...';
+                  });
+                },
+              );
 
       if (!mounted) return;
 
       setState(() {
-        _technologies = detected;
+        _technologies = result.technologies;
+        _analysisRecord = result.analysisRecord;
+        _analysisSaveError = result.saveError;
 
-        _statuses[3] = _StageStatus.completed;
-        _subtitles[3] = '${detected.length} technologies detected successfully';
-
-        _statuses[4] = _StageStatus.unavailable;
-        _subtitles[4] = 'Not connected yet — other analysis stages completed';
+        final aiCompleted =
+            result.analysisRecord?.aiInsightsStatus == 'completed';
+        _statuses[4] = aiCompleted
+            ? _StageStatus.completed
+            : _StageStatus.unavailable;
+        _subtitles[4] = aiCompleted
+            ? 'AI insights generated and saved to analysis history'
+            : result.analysisRecord != null
+            ? result.analysisRecord!.aiInsightsError.isNotEmpty
+                  ? result.analysisRecord!.aiInsightsError
+                  : 'AI insights are unavailable; deterministic results were saved'
+            : 'AI insights could not be saved: ${result.saveError ?? 'Backend unavailable'}';
         _isAnalyzing = false;
       });
     } catch (error) {
@@ -181,6 +208,8 @@ class _AnalysisProgressScreenState extends State<AnalysisProgressScreen> {
         builder: (context) => RepositoryOverviewScreen(
           repositoryUrl: widget.repositoryUrl,
           repositoryData: _repositoryData,
+          analysisRecord: _analysisRecord,
+          initialSaveError: _analysisSaveError,
         ),
       ),
     );
@@ -649,7 +678,7 @@ class _AnalysisProgressScreenState extends State<AnalysisProgressScreen> {
         : failed
         ? 'Failed'
         : unavailable
-        ? 'Not connected'
+        ? 'Unavailable'
         : 'Waiting';
 
     return Padding(

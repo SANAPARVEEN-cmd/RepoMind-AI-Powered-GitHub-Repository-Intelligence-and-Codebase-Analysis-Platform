@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/services/github_service.dart';
@@ -7,12 +8,18 @@ class RepositoryStructureTab extends StatefulWidget {
   final String repositoryName;
   final List<GitHubFileEntry> files;
   final bool treeTruncated;
+  final Map<String, String> sourceFiles;
+  final Map<String, String> configurationFiles;
+  final Future<String?> Function(String path)? onLoadSourceFile;
 
   const RepositoryStructureTab({
     super.key,
     required this.repositoryName,
     required this.files,
     this.treeTruncated = false,
+    this.sourceFiles = const {},
+    this.configurationFiles = const {},
+    this.onLoadSourceFile,
   });
 
   @override
@@ -22,6 +29,7 @@ class RepositoryStructureTab extends StatefulWidget {
 class _RepositoryStructureTabState extends State<RepositoryStructureTab> {
   final _searchController = TextEditingController();
   String _searchQuery = '';
+  String? _loadingPath;
   final Set<String> _expandedFolders = {};
 
   @override
@@ -140,9 +148,26 @@ class _RepositoryStructureTabState extends State<RepositoryStructureTab> {
 
   Widget _treeItem(_Node node, int depth, bool expanded) {
     return InkWell(
-      onTap: () {
+      onTap: () async {
         if (!node.isFolder) {
-          _showFileDetails(node);
+          final content =
+              widget.sourceFiles[node.path] ??
+              widget.configurationFiles[node.path];
+          if (content == null) {
+            final file = GitHubFileEntry(
+              path: node.path,
+              type: 'blob',
+              size: node.size,
+            );
+            if (widget.onLoadSourceFile != null &&
+                GitHubService.isSourceFilePreviewable(file)) {
+              await _loadSourceFile(node);
+            } else {
+              _showFileDetails(node);
+            }
+          } else {
+            _showSourceCode(node, content);
+          }
           return;
         }
         setState(() {
@@ -174,17 +199,24 @@ class _RepositoryStructureTabState extends State<RepositoryStructureTab> {
             else
               const SizedBox(width: 19),
             const SizedBox(width: 5),
-            Icon(
-              node.isFolder
-                  ? (expanded
-                        ? Icons.folder_open_rounded
-                        : Icons.folder_rounded)
-                  : _fileIcon(node.name),
-              color: node.isFolder
-                  ? const Color(0xFFFBBF24)
-                  : _fileColor(node.name),
-              size: 19,
-            ),
+            if (_loadingPath == node.path)
+              const SizedBox(
+                width: 19,
+                height: 19,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            else
+              Icon(
+                node.isFolder
+                    ? (expanded
+                          ? Icons.folder_open_rounded
+                          : Icons.folder_rounded)
+                    : _fileIcon(node.name),
+                color: node.isFolder
+                    ? const Color(0xFFFBBF24)
+                    : _fileColor(node.name),
+                size: 19,
+              ),
             const SizedBox(width: 11),
             Expanded(
               child: Text(
@@ -294,6 +326,141 @@ class _RepositoryStructureTabState extends State<RepositoryStructureTab> {
     return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
 
+  Future<void> _loadSourceFile(_Node node) async {
+    final loader = widget.onLoadSourceFile;
+    if (loader == null || _loadingPath != null) return;
+    setState(() => _loadingPath = node.path);
+    try {
+      final source = await loader(node.path);
+      if (!mounted) return;
+      if (source == null) {
+        _showFileDetails(node);
+      } else {
+        _showSourceCode(node, source);
+      }
+    } on Exception catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Could not load source preview: $error'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      _showFileDetails(node);
+    } finally {
+      if (mounted) setState(() => _loadingPath = null);
+    }
+  }
+
+  String _numberLines(String source) {
+    final lines = source
+        .replaceAll('\r\n', '\n')
+        .replaceAll('\r', '')
+        .split('\n');
+    if (source.endsWith('\n') && lines.isNotEmpty && lines.last.isEmpty) {
+      lines.removeLast();
+    }
+    final width = lines.length.toString().length;
+    return List.generate(
+      lines.length,
+      (index) => '${(index + 1).toString().padLeft(width)}  ${lines[index]}',
+    ).join('\n');
+  }
+
+  void _showSourceCode(_Node node, String source) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: AppColors.surface,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.of(sheetContext).size.height * 0.84,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 18, 18, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.code_rounded,
+                      color: AppColors.primaryLight,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        node.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: AppColors.textPrimary,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Copy source code',
+                      onPressed: () async {
+                        await Clipboard.setData(ClipboardData(text: source));
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Source code copied'),
+                            behavior: SnackBarBehavior.floating,
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.copy_rounded),
+                    ),
+                  ],
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(left: 34, bottom: 12),
+                  child: Text(
+                    node.path,
+                    style: const TextStyle(
+                      color: AppColors.textMuted,
+                      fontSize: 11,
+                    ),
+                  ),
+                ),
+                const Divider(color: AppColors.border, height: 1),
+                const SizedBox(height: 10),
+                Expanded(
+                  child: source.isEmpty
+                      ? const Center(
+                          child: Text(
+                            'This source file is empty.',
+                            style: TextStyle(color: AppColors.textSecondary),
+                          ),
+                        )
+                      : SingleChildScrollView(
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: SelectableText(
+                              _numberLines(source),
+                              style: const TextStyle(
+                                color: AppColors.textSecondary,
+                                fontFamily: 'monospace',
+                                fontSize: 12,
+                                height: 1.55,
+                              ),
+                            ),
+                          ),
+                        ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   void _showFileDetails(_Node node) {
     final ext = node.name.contains('.')
         ? node.name.split('.').last.toUpperCase()
@@ -357,8 +524,8 @@ class _RepositoryStructureTabState extends State<RepositoryStructureTab> {
                   SizedBox(width: 9),
                   Expanded(
                     child: Text(
-                      'This file is listed from the live GitHub repository. '
-                      'Source-code preview will be added later.',
+                      'This file is listed in the repository, but its contents '
+                      'were not fetched for this analysis.',
                       style: TextStyle(
                         color: AppColors.textSecondary,
                         fontSize: 11,
@@ -415,6 +582,11 @@ class _RepositoryStructureTabState extends State<RepositoryStructureTab> {
         Text(
           widget.repositoryName,
           style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+        ),
+        const SizedBox(height: 5),
+        Text(
+          '${widget.sourceFiles.length + widget.configurationFiles.length} file previews available. Tap a fetched file to view its contents.',
+          style: const TextStyle(color: AppColors.textMuted, fontSize: 11),
         ),
         const SizedBox(height: 20),
         Row(
