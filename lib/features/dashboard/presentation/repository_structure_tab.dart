@@ -30,6 +30,8 @@ class _RepositoryStructureTabState extends State<RepositoryStructureTab> {
   final _searchController = TextEditingController();
   String _searchQuery = '';
   String? _loadingPath;
+  String? _selectedPath;
+  String _fileFilter = 'All';
   final Set<String> _expandedFolders = {};
 
   @override
@@ -127,11 +129,33 @@ class _RepositoryStructureTabState extends State<RepositoryStructureTab> {
   );
 
   bool _matches(_Node node) {
+    if (node.isFolder) {
+      if (_searchQuery.isEmpty && _fileFilter == 'All') return true;
+      return node.children.any(_matches);
+    }
+    if (_fileFilter != 'All') {
+      final ext = node.name.contains('.')
+          ? node.name.split('.').last.toLowerCase()
+          : '';
+      final matchesFilter =
+          (_fileFilter == 'Code' &&
+              {'dart','py','js','jsx','ts','tsx','java','c','cpp','h','hpp','cs','kt','swift','go','rs','php','rb','sh'}
+                  .contains(ext)) ||
+          (_fileFilter == 'Web' &&
+              {'html','css','scss','sass','vue','svelte','js','ts','jsx','tsx'}
+                  .contains(ext)) ||
+          (_fileFilter == 'Data' &&
+              {'json','yaml','yml','xml','csv','toml','ini','conf','properties'}
+                  .contains(ext)) ||
+          (_fileFilter == 'Docs' &&
+              {'md','markdown','txt','rst','adoc'}
+                  .contains(ext));
+      if (!matchesFilter) return false;
+    }
     if (_searchQuery.isEmpty) return true;
     final q = _searchQuery.toLowerCase();
     return node.name.toLowerCase().contains(q) ||
-        node.path.toLowerCase().contains(q) ||
-        (node.isFolder && node.children.any(_matches));
+        node.path.toLowerCase().contains(q);
   }
 
   List<Widget> _treeWidgets(List<_Node> nodes, {int depth = 0}) {
@@ -150,6 +174,7 @@ class _RepositoryStructureTabState extends State<RepositoryStructureTab> {
     return InkWell(
       onTap: () async {
         if (!node.isFolder) {
+          setState(() => _selectedPath = node.path);
           final content =
               widget.sourceFiles[node.path] ??
               widget.configurationFiles[node.path];
@@ -160,7 +185,8 @@ class _RepositoryStructureTabState extends State<RepositoryStructureTab> {
               size: node.size,
             );
             if (widget.onLoadSourceFile != null &&
-                GitHubService.isSourceFilePreviewable(file)) {
+                (GitHubService.isSourceFilePreviewable(file) ||
+                    GitHubService.isTextFilePreviewable(file))) {
               await _loadSourceFile(node);
             } else {
               _showFileDetails(node);
@@ -179,7 +205,15 @@ class _RepositoryStructureTabState extends State<RepositoryStructureTab> {
         });
       },
       borderRadius: BorderRadius.circular(9),
-      child: Padding(
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+        decoration: BoxDecoration(
+          color: _selectedPath == node.path
+              ? AppColors.primary.withValues(alpha: 0.14)
+              : null,
+          borderRadius: BorderRadius.circular(9),
+        ),
+        child: Padding(
         padding: EdgeInsets.only(
           left: 12 + depth * 20,
           right: 12,
@@ -250,6 +284,7 @@ class _RepositoryStructureTabState extends State<RepositoryStructureTab> {
               ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -636,6 +671,30 @@ class _RepositoryStructureTabState extends State<RepositoryStructureTab> {
                     },
                     icon: const Icon(Icons.close_rounded),
                   ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+                  children: ['All', 'Code', 'Web', 'Data', 'Docs'].map((filter) {
+                    final selected = _fileFilter == filter;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text(filter),
+                        selected: selected,
+                        onSelected: (_) => setState(() => _fileFilter = filter),
+                        selectedColor: AppColors.primary.withValues(alpha: 0.24),
+                        labelStyle: TextStyle(
+                          color: selected
+                              ? AppColors.primaryLight
+                              : AppColors.textSecondary,
+                          fontSize: 11,
+                        ),
+                      ),
+                    );
+                  }).toList(),
           ),
         ),
         const SizedBox(height: 18),

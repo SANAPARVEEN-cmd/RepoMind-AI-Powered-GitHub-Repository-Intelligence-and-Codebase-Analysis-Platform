@@ -4,6 +4,7 @@ from .views import (
     AnalysisDetailView,
     AnalysisListCreateView,
     ai_analysis,
+    ai_provider_health,
     health_check,
     retry_analysis_ai_insights,
 )
@@ -11,6 +12,7 @@ from .views import (
 
 urlpatterns = [
     path("health/", health_check, name="health"),
+    path("ai/providers/health/", ai_provider_health, name="ai-provider-health"),
     path("ai/summary/", ai_analysis, {"feature": "summary"}, name="ai-summary"),
     path(
         "ai/code-insights/",
@@ -31,6 +33,12 @@ urlpatterns = [
         name="ai-architecture",
     ),
     path("ai/readme/", ai_analysis, {"feature": "readme"}, name="ai-readme"),
+    path(
+        "ai/file-documentation/",
+        ai_analysis,
+        {"feature": "file_documentation"},
+        name="ai-file-documentation",
+    ),
     path("analyses/", AnalysisListCreateView.as_view(), name="analysis-list"),
     path(
         "analyses/<int:pk>/",

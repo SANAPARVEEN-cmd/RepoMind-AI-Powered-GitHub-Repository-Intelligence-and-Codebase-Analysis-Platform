@@ -108,8 +108,14 @@ class _AiRepositoryInsightsSectionState
       setState(() {
         _results[feature] = result;
         if (feature == 'code_insights') {
-          _aiInsightsStatus = 'completed';
-          _errorMessage = null;
+          _aiInsightsStatus =
+              response['ai_insights_status']?.toString() ??
+              (result['provider'] == 'Deterministic Analysis'
+                  ? 'unavailable'
+                  : 'completed');
+          _errorMessage =
+              response['ai_insights_error']?.toString() ??
+              result['fallback_message']?.toString();
         }
       });
     } on RepositoryApiException catch (error) {
@@ -208,8 +214,28 @@ class _AiRepositoryInsightsSectionState
                 const LinearProgressIndicator(
                   color: AppColors.primaryLight,
                   backgroundColor: AppColors.surfaceInput,
-                )
-              else if (_errorMessage != null)
+                ),
+              if (_errorMessage != null &&
+                  result != null &&
+                  result['provider'] != 'Deterministic Analysis')
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _errorMessage!,
+                      style: const TextStyle(
+                        color: AppColors.danger,
+                        fontSize: 12,
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: () => _generate(_selectedFeature),
+                      icon: const Icon(Icons.refresh, size: 16),
+                      label: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              if (result == null && _errorMessage != null)
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -228,14 +254,16 @@ class _AiRepositoryInsightsSectionState
                     ),
                   ],
                 )
-              else if (_selectedFeature == 'code_insights' &&
-                  _aiInsightsStatus == 'unavailable')
+              else if (result == null &&
+                  !isLoading &&
+                  _selectedFeature == 'code_insights' &&
+                  _aiInsightsStatus == 'unavailable' &&
+                  _errorMessage == null)
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      _errorMessage ??
-                          'AI insights are unavailable. Deterministic analysis is still available.',
+                      _errorMessage ?? 'AI insights are unavailable. Deterministic analysis is still available.',
                       style: const TextStyle(
                         color: AppColors.warning,
                         fontSize: 12,
@@ -249,7 +277,7 @@ class _AiRepositoryInsightsSectionState
                     ),
                   ],
                 )
-              else if (result == null)
+              else if (result == null && !isLoading && _errorMessage == null)
                 const Text(
                   'Choose an insight above to request an AI explanation.',
                   style: TextStyle(
@@ -257,9 +285,9 @@ class _AiRepositoryInsightsSectionState
                     fontSize: 12,
                   ),
                 )
-              else if (_selectedFeature == 'code_insights')
+              else if (result != null && _selectedFeature == 'code_insights')
                 _buildCodeInsights(result)
-              else
+              else if (result != null)
                 SelectableText(
                   _formatValue(result),
                   style: const TextStyle(
@@ -302,6 +330,44 @@ class _AiRepositoryInsightsSectionState
             fontWeight: FontWeight.w700,
           ),
         ),
+        const SizedBox(height: 5),
+        Text(
+          '${result['provider'] ?? 'Provider information unavailable'} · '
+          '${result['provider'] == 'Deterministic Analysis' ? 'AI unavailable; deterministic fallback' : 'AI analysis complete'}',
+          style: const TextStyle(
+            color: AppColors.textMuted,
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        if (result['provider'] == 'Deterministic Analysis') ...[
+          const SizedBox(height: 6),
+          Text(
+            result['fallback_message']?.toString() ?? 'AI providers are unavailable; deterministic findings are shown.',
+            style: const TextStyle(
+              color: AppColors.warning,
+              fontSize: 11,
+              height: 1.5,
+            ),
+          ),
+          if (_errorMessage != null &&
+              _errorMessage != result['fallback_message'])
+            Text(
+              _errorMessage!,
+              style: const TextStyle(
+                color: AppColors.danger,
+                fontSize: 11,
+                height: 1.5,
+              ),
+            ),
+          TextButton.icon(
+            onPressed: _loadingFeature == null
+                ? () => _generate('code_insights')
+                : null,
+            icon: const Icon(Icons.refresh, size: 16),
+            label: const Text('Retry AI analysis'),
+          ),
+        ],
         const SizedBox(height: 5),
         SelectableText(
           result['repository_explanation']?.toString() ??
@@ -346,6 +412,7 @@ class _AiRepositoryInsightsSectionState
               child: SelectableText(
                 '${item['title'] ?? 'Finding'} · ${item['file_path'] ?? ''}:'
                 '${item['line_number'] ?? ''}\n'
+                'Severity: ${item['severity'] ?? 'info'}\n'
                 '${item['explanation'] ?? ''}\n'
                 'Impact: ${item['why_it_matters'] ?? ''}\n'
                 'Suggested fix: ${item['recommended_fix'] ?? ''}',

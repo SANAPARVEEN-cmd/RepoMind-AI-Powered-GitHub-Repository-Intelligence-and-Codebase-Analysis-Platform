@@ -955,6 +955,9 @@ class _RepositoryOverviewScreenState extends State<RepositoryOverviewScreen>
             builder: (context) => DocumentationScreen(
               repositoryName: repository.fullName,
               aiContext: aiContext,
+              repository: repository,
+              onLoadSourceFile: (path) =>
+                  _githubService.fetchSourceFile(repository, path),
             ),
           ),
         );

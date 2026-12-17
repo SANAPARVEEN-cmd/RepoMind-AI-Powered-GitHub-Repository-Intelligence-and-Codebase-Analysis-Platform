@@ -44,7 +44,7 @@ void main() {
         });
         return http.Response(
           jsonEncode({
-            'ai_insights': {'source_findings': []},
+            'ai_insights': {'source_findings': [], 'provider': 'Gemini AI'},
             'ai_insights_status': 'completed',
           }),
           200,
@@ -57,6 +57,7 @@ void main() {
     });
 
     expect(result['ai_insights_status'], 'completed');
+    expect(result['ai_insights']['provider'], 'Gemini AI');
     service.dispose();
   });
 

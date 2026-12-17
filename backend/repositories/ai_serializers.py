@@ -256,3 +256,23 @@ class ReadmeResponseSerializer(StrictSerializer):
         child=ArchitectureFolderSerializer(),
         max_length=20,
     )
+
+
+class FileDocumentationResponseSerializer(StrictSerializer):
+    purpose = serializers.CharField(max_length=1500)
+    responsibilities = serializers.ListField(
+        child=serializers.CharField(max_length=500),
+        max_length=12,
+    )
+    important_logic = serializers.ListField(
+        child=serializers.CharField(max_length=1000),
+        max_length=12,
+    )
+    connections = serializers.ListField(
+        child=serializers.CharField(max_length=500),
+        max_length=12,
+    )
+    improvement_suggestions = serializers.ListField(
+        child=serializers.CharField(max_length=1000),
+        max_length=8,
+    )

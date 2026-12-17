@@ -6,13 +6,14 @@ import 'package:http/http.dart' as http;
 import 'repository_api_service.dart';
 
 class AiRepositoryApiService {
-  static const Duration _requestTimeout = Duration(seconds: 60);
+  static const Duration _requestTimeout = Duration(seconds: 150);
   static const Map<String, String> _endpoints = {
     'summary': 'ai/summary/',
     'code_insights': 'ai/code-insights/',
     'recommendations': 'ai/recommendations/',
     'architecture': 'ai/architecture/',
     'readme': 'ai/readme/',
+    'file_documentation': 'ai/file-documentation/',
   };
 
   final http.Client _client;
@@ -42,7 +43,7 @@ class AiRepositoryApiService {
           .timeout(_requestTimeout);
     } on TimeoutException {
       throw const RepositoryApiException(
-        'AI generation timed out. Check that Django and Gemini are reachable, then retry.',
+        'AI generation timed out. Check that Django and its configured AI providers are reachable, then retry.',
       );
     } on http.ClientException catch (error) {
       throw RepositoryApiException(
@@ -82,7 +83,7 @@ class AiRepositoryApiService {
           .timeout(_requestTimeout);
     } on TimeoutException {
       throw const RepositoryApiException(
-        'AI generation timed out. Check that Django and Gemini are reachable, then retry.',
+        'AI generation timed out. Check that Django and its configured AI providers are reachable, then retry.',
       );
     } on http.ClientException catch (error) {
       throw RepositoryApiException(

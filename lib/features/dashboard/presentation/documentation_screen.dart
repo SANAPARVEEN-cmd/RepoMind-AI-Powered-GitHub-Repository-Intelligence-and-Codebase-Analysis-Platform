@@ -2,16 +2,23 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/constants/app_colors.dart';
+import '../../../core/services/documentation_analysis_service.dart';
+import '../../../core/services/github_service.dart';
+import 'documentation_sections.dart';
 import 'readme_generator_section.dart';
 
 class DocumentationScreen extends StatefulWidget {
   final String repositoryName;
   final Map<String, dynamic> aiContext;
+  final GitHubRepositoryData repository;
+  final Future<String?> Function(String path) onLoadSourceFile;
 
   const DocumentationScreen({
     super.key,
     required this.repositoryName,
     required this.aiContext,
+    required this.repository,
+    required this.onLoadSourceFile,
   });
 
   @override
@@ -21,6 +28,16 @@ class DocumentationScreen extends StatefulWidget {
 class _DocumentationScreenState extends State<DocumentationScreen> {
   int _selectedIndex = 0;
   String _readmeContent = '';
+  bool _readmeIsFallback = false;
+  String? _selectedFilePath;
+  final Map<String, String> _loadedSources = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _loadedSources.addAll(widget.repository.sourceFiles);
+    _loadedSources.addAll(widget.repository.configurationFiles);
+  }
 
   final List<_DocumentationItem> _items = [
     _DocumentationItem(
@@ -368,17 +385,17 @@ class _DocumentationScreenState extends State<DocumentationScreen> {
             child: Row(
               children: [
                 Icon(
-                  _selectedIndex == 0 && _readmeContent.isNotEmpty
+                  _selectedIndex == 0 &&
+                          _readmeContent.isNotEmpty &&
+                          !_readmeIsFallback
                       ? Icons.auto_awesome_outlined
-                      : Icons.info_outline,
+                      : Icons.verified_outlined,
                   color: AppColors.primaryLight,
                   size: 14,
                 ),
                 SizedBox(width: 5),
                 Text(
-                  _selectedIndex == 0
-                      ? (_readmeContent.isEmpty ? 'Not generated' : 'AI draft')
-                      : 'Unavailable',
+                  _sectionStatus,
                   style: TextStyle(
                     color: AppColors.primaryLight,
                     fontSize: 10,
@@ -398,28 +415,33 @@ class _DocumentationScreenState extends State<DocumentationScreen> {
       case 0:
         return _buildReadme();
       case 1:
-        return _buildPlaceholder(
-          'File Documentation',
-          'Explore individual files and understand their responsibilities.',
-          Icons.folder_open_outlined,
+        return FileDocumentationSection(
+          repository: widget.repository,
+          loadedSources: _loadedSources,
+          aiContext: widget.aiContext,
+          onLoadSourceFile: widget.onLoadSourceFile,
+          onSourceLoaded: (entry) {
+            setState(() => _loadedSources[entry.key] = entry.value);
+          },
+          onSelectedPathChanged: (path) {
+            setState(() => _selectedFilePath = path);
+          },
+          initialSelectedPath: _selectedFilePath,
         );
       case 2:
-        return _buildPlaceholder(
-          'Classes & Functions',
-          'Explore classes, methods, parameters and return types.',
-          Icons.data_object,
+        return ClassesFunctionsSection(
+          repository: widget.repository,
+          sources: Map<String, String>.unmodifiable(_loadedSources),
+          aiContext: widget.aiContext,
         );
       case 3:
-        return _buildPlaceholder(
-          'API Reference',
-          'Explore API endpoints, request parameters and responses.',
-          Icons.api_outlined,
+        return ApiReferenceSection(
+          sources: Map<String, String>.unmodifiable(_loadedSources),
         );
       case 4:
-        return _buildPlaceholder(
-          'Architecture Guide',
-          'Understand the architecture and communication between components.',
-          Icons.account_tree_outlined,
+        return ArchitectureGuideSection(
+          repository: widget.repository,
+          aiContext: widget.aiContext,
         );
       default:
         return const SizedBox.shrink();
@@ -431,88 +453,145 @@ class _DocumentationScreenState extends State<DocumentationScreen> {
   Widget _buildReadme() {
     return ReadmeGeneratorSection(
       contextData: widget.aiContext,
+      initialContent: _readmeContent,
+      initialFallback: _readmeIsFallback,
+      apiEndpoints: DocumentationAnalysisService().extractApiEndpoints(
+        _loadedSources,
+      ),
       onReadmeChanged: (content) {
         setState(() => _readmeContent = content);
+      },
+      onFallbackChanged: (isFallback) {
+        setState(() => _readmeIsFallback = isFallback);
       },
     );
   }
 
-  // PLACEHOLDER FOR UPCOMING SECTIONS
-
-  Widget _buildPlaceholder(String title, String description, IconData icon) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 25, vertical: 55),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(17),
-            decoration: BoxDecoration(
-              color: AppColors.primary.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(15),
-            ),
-            child: Icon(icon, color: AppColors.primaryLight, size: 30),
-          ),
-          const SizedBox(height: 18),
-          Text(
-            title,
-            style: const TextStyle(
-              color: AppColors.textPrimary,
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            description,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: AppColors.textSecondary,
-              fontSize: 12,
-              height: 1.6,
-            ),
-          ),
-          const SizedBox(height: 17),
-          const Text(
-            'This section will be implemented next.',
-            style: TextStyle(color: AppColors.textMuted, fontSize: 11),
-          ),
-        ],
-      ),
-    );
+  String get _sectionStatus {
+    switch (_selectedIndex) {
+      case 0:
+        return _readmeContent.isEmpty
+            ? 'Ready'
+            : _readmeIsFallback
+            ? 'Deterministic draft'
+            : 'AI draft';
+      case 1:
+        return '${widget.repository.files.where((file) => !file.isFolder).length} files';
+      case 2:
+        return 'Source-backed';
+      case 3:
+        return 'Source-backed';
+      case 4:
+        return 'Repository-derived';
+      default:
+        return '';
+    }
   }
 
-  // COPY README
-
   Future<void> _copyCurrentDocumentation() async {
-    if (_selectedIndex != 0) {
+    final text = _currentDocumentation();
+    if (text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Documentation content is not available yet.'),
+          content: Text('There is no documentation content to copy yet.'),
         ),
       );
       return;
     }
-
-    if (_readmeContent.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Generate the README before copying it.')),
-      );
-      return;
-    }
-
-    await Clipboard.setData(ClipboardData(text: _readmeContent));
+    await Clipboard.setData(ClipboardData(text: text));
 
     if (!mounted) return;
 
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('README copied successfully!')),
+      const SnackBar(content: Text('Documentation copied successfully.')),
     );
+  }
+
+  String _currentDocumentation() {
+    if (_selectedIndex == 0) return _readmeContent;
+    if (_selectedIndex == 1) {
+      final path = _selectedFilePath;
+      final source = path == null ? null : _loadedSources[path];
+      if (path == null) return '';
+      if (source == null) {
+        return '# File Documentation\n\n`$path`\n\nSource was not fetched.';
+      }
+      final facts = DocumentationAnalysisService().explainFile(
+        path,
+        source,
+        _loadedSources,
+      );
+      return [
+        '# $path',
+        '',
+        facts.purpose,
+        '',
+        '## Responsibilities',
+        ...facts.responsibilities.map((item) => '- $item'),
+        '',
+        '## Imports',
+        ...facts.imports.map((item) => '- `$item`'),
+        '',
+        '## Source',
+        '```',
+        source,
+        '```',
+      ].join('\n');
+    }
+    if (_selectedIndex == 2) {
+      final symbols = DocumentationAnalysisService().extractSymbols(
+        _loadedSources,
+      );
+      return [
+        '# Classes & Functions',
+        ...symbols.map(
+          (symbol) =>
+              '- **${symbol.kind} ${symbol.name}** — `${symbol.filePath}:${symbol.startLine}` · `${symbol.signature}`',
+        ),
+      ].join('\n');
+    }
+    if (_selectedIndex == 3) {
+      final endpoints = DocumentationAnalysisService().extractApiEndpoints(
+        _loadedSources,
+      );
+      return [
+        '# API Reference',
+        ...endpoints.map(
+          (endpoint) =>
+              '- **${endpoint.method} ${endpoint.route}** — ${endpoint.handler} (`${endpoint.filePath}:${endpoint.line}`)',
+        ),
+      ].join('\n');
+    }
+    final technologies = widget.aiContext['detected_technologies'];
+    final technologyNames = technologies is List
+        ? technologies
+              .whereType<Map>()
+              .map((item) => item['name'])
+              .whereType<String>()
+              .toList()
+        : <String>[];
+    final architecture = DocumentationAnalysisService().analyzeArchitecture(
+      widget.repository,
+      technologyNames,
+    );
+    return [
+      '# Architecture Guide',
+      '',
+      architecture.overview,
+      '',
+      '## Components',
+      ...architecture.modules.map(
+        (module) => '- `${module.path}`: ${module.responsibility}',
+      ),
+      '',
+      '## Entry points',
+      ...architecture.entryPoints.map((path) => '- `$path`'),
+      '',
+      '## Observed connections',
+      ...architecture.connections.map(
+        (edge) => '- ${edge.from} → ${edge.to}: ${edge.evidence}',
+      ),
+    ].join('\n');
   }
 }
 

@@ -15,7 +15,11 @@ class RepositoryHistoryScreen extends StatefulWidget {
 
 class _RepositoryHistoryScreenState extends State<RepositoryHistoryScreen> {
   final RepositoryApiService _apiService = RepositoryApiService();
+  final TextEditingController _searchController = TextEditingController();
   late Future<List<RepositoryAnalysisRecord>> _historyFuture;
+  String _searchQuery = '';
+  String _statusFilter = 'All';
+  String _sortMode = 'Newest';
 
   @override
   void initState() {
@@ -31,6 +35,7 @@ class _RepositoryHistoryScreenState extends State<RepositoryHistoryScreen> {
 
   @override
   void dispose() {
+    _searchController.dispose();
     _apiService.dispose();
     super.dispose();
   }
@@ -80,6 +85,39 @@ class _RepositoryHistoryScreenState extends State<RepositoryHistoryScreen> {
         SnackBar(content: Text('Could not delete analysis: $error')),
       );
     }
+  }
+
+  List<RepositoryAnalysisRecord> _filterAndSort(
+    List<RepositoryAnalysisRecord> records,
+  ) {
+    final query = _searchQuery.toLowerCase();
+    final filtered = records.where((record) {
+      final fullName = record.repositoryFullName.toLowerCase();
+      final owner = fullName.contains('/') ? fullName.split('/').first : '';
+      final matchesSearch =
+          query.isEmpty || fullName.contains(query) || owner.contains(query);
+      final status = record.aiInsightsStatus.toLowerCase();
+      final matchesStatus =
+          _statusFilter == 'All' ||
+          (_statusFilter == 'Completed' && status == 'completed') ||
+          (_statusFilter == 'Pending' && status == 'pending') ||
+          (_statusFilter == 'Unavailable' && status == 'unavailable');
+      return matchesSearch && matchesStatus;
+    }).toList();
+
+    filtered.sort((a, b) {
+      if (_sortMode == 'Oldest') return a.createdAt.compareTo(b.createdAt);
+      if (_sortMode == 'Health') {
+        final av = a.codeHealthScore;
+        final bv = b.codeHealthScore;
+        if (av == null && bv == null) return b.createdAt.compareTo(a.createdAt);
+        if (av == null) return 1;
+        if (bv == null) return -1;
+        return bv.compareTo(av);
+      }
+      return b.createdAt.compareTo(a.createdAt);
+    });
+    return filtered;
   }
 
   void _showDetails(int id) {
@@ -207,6 +245,66 @@ class _RepositoryHistoryScreenState extends State<RepositoryHistoryScreen> {
             ],
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          child: Column(
+            children: [
+              TextField(
+                controller: _searchController,
+                onChanged: (value) =>
+                    setState(() => _searchQuery = value.trim()),
+                decoration: const InputDecoration(
+                  hintText: 'Search repository or owner...',
+                  prefixIcon: Icon(Icons.search_rounded),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _statusFilter,
+                      items: const ['All', 'Completed', 'Pending', 'Unavailable']
+                          .map(
+                            (value) => DropdownMenuItem(
+                              value: value,
+                              child: Text(value),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) =>
+                          setState(() => _statusFilter = value ?? 'All'),
+                      decoration: const InputDecoration(
+                        labelText: 'AI status',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _sortMode,
+                      items: const ['Newest', 'Oldest', 'Health']
+                          .map(
+                            (value) => DropdownMenuItem(
+                              value: value,
+                              child: Text(value),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) =>
+                          setState(() => _sortMode = value ?? 'Newest'),
+                      decoration: const InputDecoration(
+                        labelText: 'Sort',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
         Expanded(
           child: FutureBuilder<List<RepositoryAnalysisRecord>>(
             future: _historyFuture,
@@ -240,13 +338,17 @@ class _RepositoryHistoryScreenState extends State<RepositoryHistoryScreen> {
                 );
               }
 
-              final history = snapshot.data ?? const [];
+              final history = _filterAndSort(
+                snapshot.data ?? const <RepositoryAnalysisRecord>[],
+              );
               if (history.isEmpty) {
-                return const Center(
+                return Center(
                   child: Text(
-                    'No saved analyses yet. Analyze a GitHub repository to get started.',
+                    snapshot.data?.isEmpty == true
+                        ? 'No saved analyses yet. Analyze a GitHub repository to get started.'
+                        : 'No analyses match the current search and filters.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: AppColors.textSecondary),
+                    style: const TextStyle(color: AppColors.textSecondary),
                   ),
                 );
               }

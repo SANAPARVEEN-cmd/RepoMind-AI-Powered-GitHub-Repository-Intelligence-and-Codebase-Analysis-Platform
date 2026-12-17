@@ -30,15 +30,16 @@ class _RepositoryInputCardState extends State<RepositoryInputCard> {
 
     final isGitHubHost = host == 'github.com' || host == 'www.github.com';
 
-    final hasRepositoryPath =
-        uri.pathSegments.length >= 2 &&
-        uri.pathSegments[0].isNotEmpty &&
-        uri.pathSegments[1].isNotEmpty;
+    final segments = uri.pathSegments
+        .where((segment) => segment.isNotEmpty)
+        .toList(growable: false);
 
-    return (uri.scheme == 'https' || uri.scheme == 'http') &&
+    return uri.scheme == 'https' &&
         isGitHubHost &&
         uri.userInfo.isEmpty &&
-        hasRepositoryPath;
+        segments.length == 2 &&
+        segments[0].isNotEmpty &&
+        segments[1].isNotEmpty;
   }
 
   Future<void> _analyzeRepository() async {
@@ -59,9 +60,6 @@ class _RepositoryInputCardState extends State<RepositoryInputCard> {
     setState(() {
       _isLoading = true;
     });
-
-    // Temporary delay for UI prototype.
-    await Future.delayed(const Duration(milliseconds: 500));
 
     if (!mounted) return;
 

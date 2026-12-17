@@ -138,7 +138,7 @@ class RepositoryAnalysisRecord {
 }
 
 class RepositoryApiService {
-  static const Duration _requestTimeout = Duration(seconds: 60);
+  static const Duration _requestTimeout = Duration(seconds: 150);
 
   final http.Client _client;
   final Uri _baseUri;

@@ -1,3 +1,5 @@
+from urllib.parse import urlparse
+
 from rest_framework import serializers
 
 from .models import RepositoryAnalysis
@@ -125,4 +127,20 @@ class RepositoryAnalysisSerializer(
     def validate_repository_url(self, value):
         if value.lower().endswith(".git"):
             value = value[:-4]
+        parsed = urlparse(value)
+        if (
+            parsed.scheme != "https"
+            or parsed.hostname not in {"github.com", "www.github.com"}
+            or parsed.username is not None
+            or parsed.password is not None
+        ):
+            raise serializers.ValidationError(
+                "Enter a valid public GitHub repository URL."
+            )
+
+        segments = [segment for segment in parsed.path.split("/") if segment]
+        if len(segments) != 2:
+            raise serializers.ValidationError(
+                "Enter the main repository URL, including owner and repository."
+            )
         return value

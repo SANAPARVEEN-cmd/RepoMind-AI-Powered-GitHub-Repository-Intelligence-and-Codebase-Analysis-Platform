@@ -93,4 +93,45 @@ void main() {
 
     expect(repository.sourceFiles, {'lib/empty.dart': ''});
   });
+
+  test('decodes and caches on-demand file contents', () async {
+    var requests = 0;
+    final service = GitHubService(
+      client: MockClient((request) async {
+        requests++;
+        return http.Response(
+          jsonEncode({
+            'content': base64Encode(utf8.encode('void main() {}')),
+            'encoding': 'base64',
+          }),
+          200,
+        );
+      }),
+    );
+    addTearDown(service.dispose);
+    const repository = GitHubRepositoryData(
+      name: 'repository',
+      fullName: 'owner/repository',
+      description: '',
+      htmlUrl: 'https://github.com/owner/repository',
+      stars: 0,
+      forks: 0,
+      watchers: 0,
+      openIssues: 0,
+      language: 'Dart',
+      defaultBranch: 'main',
+      createdAt: null,
+      updatedAt: null,
+      files: [
+        GitHubFileEntry(path: 'lib/main.dart', type: 'blob', size: 16),
+      ],
+      treeTruncated: false,
+    );
+
+    expect(await service.fetchSourceFile(repository, 'lib/main.dart'),
+        'void main() {}');
+    expect(await service.fetchSourceFile(repository, 'lib/main.dart'),
+        'void main() {}');
+    expect(requests, 1);
+  });
 }

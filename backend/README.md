@@ -18,50 +18,66 @@ For Flutter Web, the app connects to `http://localhost:8000/api/`. Django allows
 
 The default Django key and permissive CORS configuration are for local development only. Set `DJANGO_SECRET_KEY` and `DJANGO_DEBUG=0` before any non-development deployment; configure production hosts and CORS explicitly.
 
-## Gemini AI features
+## AI provider configuration
 
-The AI endpoints use Google's official `google-genai` Python SDK. The API key
-is read only by Django from `GEMINI_API_KEY`; Flutter never receives it.
-Settings load the root `.env` at Django startup (process environment variables
-take precedence). In PowerShell, from the repository root:
+AI analysis tries Groq first through its OpenAI-compatible chat completions
+endpoint, then Gemini if Groq is unavailable or returns invalid output. Django
+reads provider credentials from environment variables; Flutter never receives
+them. Settings load the root `.env` at Django startup (process environment
+variables take precedence). In PowerShell, from the repository root:
 
 ```powershell
-Copy-Item .env.example .env
-# Replace the placeholder in .env with your key using a text editor.
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 python -m pip install -r backend\requirements.txt
+$env:GROQ_API_KEY = "your_real_Groq_API_key"
+$env:GROQ_MODEL = "a_current_model_enabled_for_your_Groq_account"
+$env:GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 $env:GEMINI_API_KEY = "your_real_Gemini_API_key"
-$env:GEMINI_MODEL = "gemini-3.8-flash"
+$env:GEMINI_MODEL = "gemini-2.5-flash"
 python backend\manage.py runserver 0.0.0.0:8000
 ```
 
-You can use either the root `.env` file or the environment variable. Do not
-commit `.env` files; they are ignored by Git.
+`GROQ_MODEL` must be set to a model currently available to your Groq account;
+the application intentionally does not pin a model identifier that may become
+unavailable. The default Groq API base URL is shown above. Gemini is optional
+and acts as the secondary provider; configured Groq is always attempted first.
+You can use the root `.env` file or environment variables. Do not commit `.env`
+files.
 
-`GEMINI_MODEL` is configurable. The default `gemini-3.8-flash` is listed as a
-stable Gemini API model in [Google's model documentation](https://ai.google.dev/gemini-api/docs/models).
-When Flutter submits a repository analysis, the existing code-insights AI
-service runs once with deterministic findings and selected source excerpts.
-The same service backs the `/api/ai/code-insights/` endpoint. The generated
-explanation, source findings, recommendations, status, and file-path metadata
-are saved to that analysis record; source excerpts are not stored. Other AI
-actions remain on demand. Requests send selected snippets, not complete
-repositories, and repository content is treated as untrusted input.
+When Flutter submits a repository analysis, the code-insights service batches
+the selected excerpts and deterministic findings in one provider request. A
+successful result identifies `Groq AI` or `Gemini AI`; if both providers fail,
+the existing analyzer supplies a clearly labelled `Deterministic Analysis`
+fallback with source findings, file/line references, recommendations, quality
+signals, and architecture observations. This fallback is stored in history
+without being represented as LLM output. The same service backs the
+`/api/ai/code-insights/` endpoint; other AI actions remain on demand. Completed
+AI responses are cached briefly to avoid duplicate calls. Deterministic
+fallbacks are not cached, so Retry can contact providers again after a
+cooldown. The explicit saved-analysis retry endpoint bypasses the result cache.
 
 The backend accepts at most 12 candidate source excerpts (3,000 characters
 each), selects up to 6 files, limits each selected excerpt to 1,500 characters
 and all selected excerpts to 9,000 characters, and enforces a 50 KB serialized
 request limit. It excludes generated, dependency, build, binary, environment,
 lock, and credential files and redacts credential-like values before sending
-prompts to Gemini. AI status is returned as `pending`, `completed`, or
-`unavailable`; a failed AI call does not discard deterministic analysis.
+prompts to either provider. Repository content is treated as untrusted input
+and is never executed. Provider requests have connection/read timeouts, limited
+transient retries, Retry-After handling, provider-specific exponential
+cooldowns, and a single-flight request guard. Cooldowns expire automatically;
+`GET /api/ai/providers/health/` reports ready, busy, cooling-down, and
+unconfigured providers without exposing credentials. Source excerpts are not
+stored in analysis history. AI status is returned as `pending`, `completed`,
+or `unavailable`; deterministic analysis is retained if AI is unavailable.
 Retry a failed AI stage using the original in-memory context:
 
 ```text
 POST /api/analyses/{id}/ai-insights/retry/
 ```
 
-AI endpoints return `503` when the key is missing or Gemini is unavailable,
-`502` for malformed structured output, and `400` for invalid request context:
+AI endpoints return deterministic results with an explicit provider label when
+that fallback is available. They return `503` when AI generation fails and no
+deterministic fallback can be produced, and `400` for invalid request context:
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -70,6 +86,7 @@ AI endpoints return `503` when the key is missing or Gemini is unavailable,
 | `POST` | `/api/ai/recommendations/` | Evidence-based improvement recommendations |
 | `POST` | `/api/ai/architecture/` | Evidence-labelled architecture explanation |
 | `POST` | `/api/ai/readme/` | Repository-specific README draft |
+| `POST` | `/api/ai/file-documentation/` | Bounded explanation of one selected source excerpt |
 
 These local endpoints do not implement user authentication or per-user
 analysis ownership. Do not expose the development backend publicly until

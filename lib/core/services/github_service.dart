@@ -79,10 +79,13 @@ class GitHubService {
   // Inspect a small number of nested Flutter/Dart package manifests.
   static const int _maxNestedPubspecFiles = 5;
 
-  // Avoid downloading unnecessarily large files.
-  static const int _maxSourceFileSize = 100 * 1024;
+  // Keep interactive previews safe without limiting the repository file tree.
+  static const int maxSourceFileSize = 1024 * 1024;
 
   final http.Client _client;
+  final Map<String, Future<String?>> _fileRequests =
+      <String, Future<String?>>{};
+  final Map<String, String> _fileCache = <String, String>{};
 
   GitHubService({http.Client? client}) : _client = client ?? http.Client();
 
@@ -145,6 +148,23 @@ class GitHubService {
     '.sh',
   };
 
+  static const Set<String> _textExtensions = {
+    '.json',
+    '.yaml',
+    '.yml',
+    '.xml',
+    '.md',
+    '.markdown',
+    '.txt',
+    '.csv',
+    '.toml',
+    '.ini',
+    '.conf',
+    '.properties',
+    '.gradle',
+    '.dockerfile',
+  };
+
   static const Set<String> _excludedDirectories = {
     'node_modules',
     'vendor',
@@ -159,7 +179,7 @@ class GitHubService {
   };
 
   static bool isSourceFilePreviewable(GitHubFileEntry file) {
-    if (file.isFolder || file.size == null || file.size! > _maxSourceFileSize) {
+    if (file.isFolder || file.size == null || file.size! > maxSourceFileSize) {
       return false;
     }
 
@@ -401,9 +421,21 @@ class GitHubService {
         break;
       }
     }
-    if (file == null || !isSourceFilePreviewable(file)) {
-      throw const GitHubApiException(
-        'This file is not eligible for a source-code preview.',
+    if (file == null) {
+      throw const GitHubApiException('File not found in the repository tree.');
+    }
+    if (file.isFolder) {
+      throw const GitHubApiException('Folders do not have source contents.');
+    }
+    if (file.size != null && file.size! > maxSourceFileSize) {
+      throw GitHubApiException(
+        'This file is too large to preview safely '
+        '(limit: ${_formatBytes(maxSourceFileSize)}).',
+      );
+    }
+    if (!isTextFilePreviewable(file)) {
+      throw GitHubApiException(
+        'This ${_fileExtension(file.path)} file is not a text source file.',
       );
     }
 
@@ -414,12 +446,101 @@ class GitHubService {
       );
     }
 
-    return _fetchSingleFile(
+    final cacheKey =
+        '${repositoryParts[0]}/${repositoryParts[1]}/'
+        '${repository.defaultBranch}/$path';
+    final cached = _fileCache[cacheKey];
+    if (cached != null) return cached;
+    final pending = _fileRequests[cacheKey];
+    if (pending != null) return pending;
+
+    final request = _fetchSingleFile(
       owner: repositoryParts[0],
       repo: repositoryParts[1],
       path: file.path,
       branch: repository.defaultBranch,
-    );
+      throwOnError: true,
+    ).then((value) {
+      if (value != null) _fileCache[cacheKey] = value;
+      return value;
+    }).whenComplete(() {
+      _fileRequests.remove(cacheKey);
+    });
+    _fileRequests[cacheKey] = request;
+    return request;
+  }
+
+  Future<String?> fetchFileContent({
+    required GitHubRepositoryData repository,
+    required String path,
+  }) =>
+      fetchSourceFile(repository, path);
+
+  static bool isTextFilePreviewable(GitHubFileEntry file) {
+    if (file.isFolder || file.size == null) return false;
+    if (file.size != null && file.size! > maxSourceFileSize) return false;
+    final lower = file.path.toLowerCase();
+    return _sourceExtensions.any(lower.endsWith) ||
+        _textExtensions.any(lower.endsWith) ||
+        lower.endsWith('dockerfile') ||
+        lower.endsWith('.env') ||
+        lower.endsWith('.gitignore') ||
+        lower.endsWith('.gitattributes');
+  }
+
+  static String languageForPath(String path) {
+    final ext = _fileExtension(path).toLowerCase();
+    const languages = <String, String>{
+      'dart': 'Dart',
+      'py': 'Python',
+      'js': 'JavaScript',
+      'jsx': 'JavaScript',
+      'ts': 'TypeScript',
+      'tsx': 'TypeScript',
+      'java': 'Java',
+      'c': 'C',
+      'cpp': 'C++',
+      'h': 'C/C++ Header',
+      'hpp': 'C++ Header',
+      'html': 'HTML',
+      'css': 'CSS',
+      'scss': 'SCSS',
+      'sass': 'Sass',
+      'json': 'JSON',
+      'yaml': 'YAML',
+      'yml': 'YAML',
+      'xml': 'XML',
+      'md': 'Markdown',
+      'markdown': 'Markdown',
+      'sql': 'SQL',
+      'sh': 'Shell',
+      'bash': 'Shell',
+      'kt': 'Kotlin',
+      'kts': 'Kotlin',
+      'swift': 'Swift',
+      'go': 'Go',
+      'rs': 'Rust',
+      'php': 'PHP',
+      'rb': 'Ruby',
+      'cs': 'C#',
+      'vue': 'Vue',
+      'svelte': 'Svelte',
+      'txt': 'Text',
+      'toml': 'TOML',
+      'gradle': 'Gradle',
+    };
+    return languages[ext] ?? (ext.isEmpty ? 'Text' : ext.toUpperCase());
+  }
+
+  static String _fileExtension(String path) {
+    final name = path.split('/').last;
+    final dot = name.lastIndexOf('.');
+    return dot < 0 ? '' : name.substring(dot + 1);
+  }
+
+  static String _formatBytes(int bytes) {
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(0)} KB';
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
 
   // ------------------------------------------------------------
@@ -431,6 +552,7 @@ class GitHubService {
     required String repo,
     required String path,
     required String branch,
+    bool throwOnError = false,
   }) async {
     try {
       final encodedPath = path.split('/').map(Uri.encodeComponent).join('/');
@@ -455,7 +577,11 @@ class GitHubService {
 
       return utf8.decode(base64.decode(cleanedContent), allowMalformed: true);
     } on GitHubApiException catch (error) {
-      if (error.statusCode == 401 || error.statusCode == 403) {
+      if (throwOnError ||
+          error.statusCode == 401 ||
+          error.statusCode == 403 ||
+          error.statusCode == 429 ||
+          error.statusCode == 404) {
         rethrow;
       }
 
@@ -554,6 +680,12 @@ class GitHubService {
         'GitHub API rate limit reached or access denied. '
         'Please try again later.',
         statusCode: 403,
+      );
+    }
+    if (response.statusCode == 429) {
+      throw const GitHubApiException(
+        'GitHub API rate limit reached. Please try again later.',
+        statusCode: 429,
       );
     }
 

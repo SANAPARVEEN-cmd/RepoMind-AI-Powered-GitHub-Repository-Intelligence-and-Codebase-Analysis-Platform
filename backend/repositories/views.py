@@ -1,3 +1,5 @@
+import math
+
 from django.utils import timezone
 from rest_framework import generics
 from rest_framework.decorators import api_view
@@ -25,9 +27,32 @@ def health_check(request):
     )
 
 
+@api_view(["GET"])
+def ai_provider_health(request):
+    return Response(AIAnalysisService().provider_health())
+
+
 class AnalysisListCreateView(generics.ListCreateAPIView):
-    queryset = RepositoryAnalysis.objects.all()
     serializer_class = RepositoryAnalysisSerializer
+
+    def get_queryset(self):
+        queryset = RepositoryAnalysis.objects.all()
+        search = self.request.query_params.get("search", "").strip()
+        status_filter = self.request.query_params.get("status", "").strip()
+        sort = self.request.query_params.get("sort", "").strip()
+        if search:
+            queryset = queryset.filter(
+                repository_full_name__icontains=search
+            )
+        if status_filter:
+            queryset = queryset.filter(ai_insights_status=status_filter)
+        if sort == "oldest":
+            queryset = queryset.order_by("created_at", "id")
+        elif sort == "health":
+            queryset = queryset.order_by("-code_health_score", "-created_at")
+        else:
+            queryset = queryset.order_by("-created_at", "-id")
+        return queryset
 
     def perform_create(self, serializer):
         ai_context = serializer.validated_data.pop("ai_context", None)
@@ -46,7 +71,7 @@ class AnalysisDetailView(generics.RetrieveDestroyAPIView):
     serializer_class = RepositoryAnalysisSerializer
 
 
-def _save_ai_insights(analysis, context):
+def _save_ai_insights(analysis, context, force=False):
     request_serializer = AIAnalysisRequestSerializer(
         data={"context": context}
     )
@@ -65,6 +90,7 @@ def _save_ai_insights(analysis, context):
         insights = AIAnalysisService().generate(
             "code_insights",
             request_serializer.validated_data["context"],
+            force=force,
         )
     except (AIConfigurationError, AIProviderError, AIMalformedResponseError) as error:
         analysis.ai_insights_status = "unavailable"
@@ -75,8 +101,11 @@ def _save_ai_insights(analysis, context):
         return error
 
     analysis.ai_insights = insights
-    analysis.ai_insights_status = "completed"
-    analysis.ai_insights_error = ""
+    is_fallback = insights.get("provider") == "Deterministic Analysis"
+    analysis.ai_insights_status = "unavailable" if is_fallback else "completed"
+    analysis.ai_insights_error = (
+        insights.get("fallback_message", "") if is_fallback else ""
+    )
     analysis.save(
         update_fields=[
             "ai_insights",
@@ -85,6 +114,18 @@ def _save_ai_insights(analysis, context):
         ]
     )
     return None
+
+
+def _provider_error_response(error):
+    headers = {}
+    response_data = {"detail": str(error)}
+    if error.providers_attempted:
+        response_data["providers_attempted"] = error.providers_attempted
+    if error.retry_after is not None:
+        retry_after = max(1, math.ceil(error.retry_after))
+        response_data["retry_after_seconds"] = retry_after
+        headers["Retry-After"] = str(retry_after)
+    return Response(response_data, status=503, headers=headers)
 
 
 @api_view(["POST"])
@@ -100,7 +141,7 @@ def ai_analysis(request, feature):
     except AIConfigurationError as error:
         return Response({"detail": str(error)}, status=503)
     except AIProviderError as error:
-        return Response({"detail": str(error)}, status=503)
+        return _provider_error_response(error)
     except AIMalformedResponseError as error:
         return Response({"detail": str(error)}, status=502)
 
@@ -119,8 +160,11 @@ def retry_analysis_ai_insights(request, pk):
     error = _save_ai_insights(
         analysis,
         request_serializer.validated_data["context"],
+        force=True,
     )
     if error is not None:
+        if isinstance(error, AIProviderError):
+            return _provider_error_response(error)
         return Response(
             {
                 "detail": str(error),
